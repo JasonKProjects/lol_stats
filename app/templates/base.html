@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}{{ site_name }}{% endblock %}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}">
+    <script src="{{ url_for('static', filename='js/app.js') }}" defer></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand" href="{{ url_for('main.index') }}">
+          <span class="brand-mark" aria-hidden="true">L</span>
+          <span>{{ site_name }}</span>
+        </a>
+        <nav class="nav" aria-label="Main">
+          {% for page, endpoint, label in [
+            ("home", "main.index", "Home"),
+            ("about", "main.about", "About"),
+            ("tracked", "main.tracked_accounts", "Tracked Accounts"),
+            ("lookups", "main.lookups", "Lookups"),
+          ] %}
+            <a href="{{ url_for(endpoint) }}"
+               {% if active_page == page %}class="active" aria-current="page"{% endif %}>{{ label }}</a>
+          {% endfor %}
+        </nav>
+      </div>
+    </header>
+
+    <main class="page">
+      {% block content %}{% endblock %}
+    </main>
+
+    <footer class="footer">
+      {{ site_name }} · by {{ author }} · Not endorsed by Riot Games.
+    </footer>
+  </body>
+</html>

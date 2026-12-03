@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+
+{% block title %}Lookups · {{ site_name }}{% endblock %}
+
+{% block content %}
+  <h1>Lookups</h1>
+  <p class="lead">
+    Gather PUUIDs for every followed account first. Lookup requests stay locked
+    until each followed account has one.
+  </p>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>1. Gather PUUIDs</h2>
+      <span id="puuid-summary" class="muted"></span>
+    </div>
+    <div class="actions">
+      <button id="gather-puuids" type="button" class="button primary">Gather PUUIDs</button>
+      <p id="gather-message" class="form-message" role="status" aria-live="polite"></p>
+    </div>
+    <ul id="puuid-list" class="account-list compact" aria-busy="true">
+      <li class="muted">Loading…</li>
+    </ul>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>2. Requests</h2>
+      <span id="requests-status" class="badge badge-locked">Locked</span>
+    </div>
+    {#
+      Lookup request buttons go in #lookup-requests. Give each one the
+      data-requires-puuids attribute and app.js keeps it disabled until every
+      followed account has a PUUID.
+    #}
+    <div id="lookup-requests" class="actions"></div>
+  </section>
+{% endblock %}

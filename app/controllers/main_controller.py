@@ -2,17 +2,38 @@ from dataclasses import asdict
 
 from flask import Blueprint, current_app, jsonify, render_template
 
+from app.services.match_store import SYNC_COUNT
 from app.services.riot_api import RiotAPIError, get_account_by_riot_id
 
 main = Blueprint("main", __name__)
 
+SITE_NAME = "Leppy's LoL Lookups"
+AUTHOR = "Jason"
+
+
+@main.app_context_processor
+def site_details():
+    return {"site_name": SITE_NAME, "author": AUTHOR}
+
 
 @main.get("/")
 def index():
-    return render_template(
-        "index.html",
-        accounts=current_app.config["TRACKED_ACCOUNTS"],
-    )
+    return render_template("index.html", active_page="home")
+
+
+@main.get("/about")
+def about():
+    return render_template("about.html", active_page="about")
+
+
+@main.get("/tracked-accounts")
+def tracked_accounts():
+    return render_template("tracked_accounts.html", active_page="tracked")
+
+
+@main.get("/lookups")
+def lookups():
+    return render_template("lookups.html", active_page="lookups", sync_count=SYNC_COUNT)
 
 
 @main.get("/api/accounts/<string:game_name>/<string:tag_line>")

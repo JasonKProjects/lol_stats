@@ -1,0 +1,153 @@
+"""Saved match history per player, synced from Match-V5.
+
+Everything lives in Flask's instance folder (Git-ignored):
+
+    match_history.json      per PUUID: last sync time and match summaries
+    matches/<id>.json       full Match-V5 match details
+    timelines/<id>.json     Match-V5 timelines, fetched only when viewed
+
+Finished matches never change, so a match or timeline is fetched from Riot at
+most once.
+"""
+
+import json
+import os
+import threading
+import time
+from dataclasses import asdict
+from pathlib import Path
+
+from app.models import MatchSummary, player_frames
+from app.services.riot_api import (
+    MATCH_ID_PATTERN,
+    RiotAPIError,
+    get_match,
+    get_match_ids,
+    get_match_timeline,
+)
+
+# Games requested per sync. If a player has played more than this since the
+# last sync, the oldest of those games are skipped.
+SYNC_COUNT = 20
+
+
+def _write_json(path: Path, data) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp_path = path.with_suffix(".tmp")
+    temp_path.write_text(json.dumps(data), encoding="utf-8")
+    os.replace(temp_path, path)
+
+
+class MatchStore:
+    def __init__(self, directory: Path | str):
+        self.directory = Path(directory)
+        self.history_path = self.directory / "match_history.json"
+        self._lock = threading.Lock()
+
+    # ----- per-player history -----
+
+    def _read_history(self) -> dict:
+        if not self.history_path.exists():
+            return {}
+        try:
+            data = json.loads(self.history_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as error:
+            raise RiotAPIError(
+                500, f"Could not read saved matches from {self.history_path.name}."
+            ) from error
+        return data if isinstance(data, dict) else {}
+
+    def history(self, puuid: str) -> dict:
+        with self._lock:
+            entry = self._read_history().get(puuid) or {}
+        return {
+            "synced_at": entry.get("synced_at"),
+            "matches": entry.get("matches", []),
+        }
+
+    def save_history(self, puuid: str, matches: list[dict], synced_at: int) -> None:
+        matches = sorted(matches, key=lambda m: m.get("created_at", 0), reverse=True)
+        with self._lock:
+            data = self._read_history()
+            data[puuid] = {"synced_at": synced_at, "matches": matches}
+            _write_json(self.history_path, data)
+
+    # ----- raw match and timeline files -----
+
+    def _raw_path(self, kind: str, match_id: str) -> Path:
+        if not MATCH_ID_PATTERN.match(match_id):
+            raise RiotAPIError(400, "Invalid match ID.")
+        return self.directory / kind / f"{match_id}.json"
+
+    def _cached(self, kind: str, match_id: str, fetch) -> dict:
+        path = self._raw_path(kind, match_id)
+        if path.exists():
+            try:
+                return json.loads(path.read_text(encoding="utf-8"))
+            except OSError, ValueError:
+                pass  # Corrupt cache file; fetch it again.
+        data = fetch()
+        _write_json(path, data)
+        return data
+
+    def match(self, match_id: str, api_key: str, region: str) -> dict:
+        return self._cached(
+            "matches", match_id, lambda: get_match(match_id, api_key, region)
+        )
+
+    def timeline(self, match_id: str, api_key: str, region: str) -> dict:
+        return self._cached(
+            "timelines", match_id, lambda: get_match_timeline(match_id, api_key, region)
+        )
+
+
+def sync_matches(store: MatchStore, puuid: str, api_key: str, region: str) -> dict:
+    """Fetch up to SYNC_COUNT games played since the newest saved game.
+
+    The cursor is the newest saved game's creation time rather than the time
+    of the last sync, so a game that was still in progress during a sync is
+    picked up by the next one.
+
+    Returns {"new": count, "may_have_gap": bool, "error": message or None}.
+    """
+    saved = store.history(puuid)["matches"]
+    saved_ids = {match["match_id"] for match in saved}
+    start_time = saved[0]["created_at"] // 1000 + 1 if saved else None
+
+    match_ids = get_match_ids(
+        puuid, api_key, region, count=SYNC_COUNT, start_time=start_time
+    )
+    new_ids = [match_id for match_id in match_ids if match_id not in saved_ids]
+
+    added: list[dict] = []
+    error_message = None
+    # Oldest first: if Riot fails partway, every saved game is older than the
+    # unsaved ones, so the next sync's cursor still reaches them.
+    for match_id in reversed(new_ids):
+        try:
+            match = store.match(match_id, api_key, region)
+        except RiotAPIError as error:
+            if error.status_code == 404:
+                continue
+            error_message = str(error)
+            break
+        summary = MatchSummary.from_match(match, puuid)
+        if summary is not None:
+            added.append(asdict(summary))
+
+    store.save_history(puuid, added + saved, int(time.time()))
+    return {
+        "new": len(added),
+        # A full page after a previous sync means older new games may exist.
+        "may_have_gap": bool(saved) and len(match_ids) == SYNC_COUNT,
+        "error": error_message,
+    }
+
+
+def timeline_frames(
+    store: MatchStore, match_id: str, puuid: str, api_key: str, region: str
+) -> list[dict]:
+    frames = player_frames(store.timeline(match_id, api_key, region), puuid)
+    if frames is None:
+        raise RiotAPIError(404, "That player is not in this match.")
+    return [asdict(frame) for frame in frames]

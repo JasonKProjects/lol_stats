@@ -28,6 +28,58 @@ TRACKED_ACCOUNTS='[{"game_name":"PlayerName","tag_line":"NA1"}]'
 
 Add one object per account. Riot IDs stay local and are not committed; `.env.example` contains an empty list as a template.
 
+`TRACKED_ACCOUNTS` only seeds the list the first time the app runs. After that,
+tracked accounts (including follow state and gathered PUUIDs) are saved in
+`instance/tracked_accounts.json`, which is Git-ignored. Delete that file to
+re-seed from `.env`.
+
+## Pages
+
+| Page | Path | What it does |
+|---|---|---|
+| Home | `/` | Welcome page. |
+| About | `/about` | What the project does and how it works. |
+| Tracked Accounts | `/tracked-accounts` | Add accounts by Riot ID name and tag, and follow or unfollow each one. |
+| Lookups | `/lookups` | Gather PUUIDs for followed accounts, then sync and browse match history. |
+
+Lookup request buttons belong in `#lookup-requests` in
+`app/templates/lookups.html`. Give each one a `data-requires-puuids` attribute
+and `app/static/js/app.js` keeps it disabled until every followed account has a
+PUUID.
+
+The pages use this JSON API:
+
+| Method | Path | Body |
+|---|---|---|
+| `GET` | `/api/tracked-accounts` | |
+| `POST` | `/api/tracked-accounts` | `{"riot_id": "name#tag"}` |
+| `POST` | `/api/tracked-accounts/following` | `{"riot_id": "name#tag", "following": true}` |
+| `POST` | `/api/tracked-accounts/puuids` | Fetches missing PUUIDs for followed accounts. |
+| `GET` | `/api/matches/by-puuid/<puuid>` | Saved match history (no Riot calls). |
+| `POST` | `/api/matches/by-puuid/<puuid>/sync` | Fetches games played since the last sync. |
+| `GET` | `/api/matches/<match_id>` | Full Match-V5 match details. |
+| `GET` | `/api/matches/<match_id>/timeline?puuid=<puuid>` | That player's gold, CS, level and XP per minute. |
+
+## Match history sync
+
+**Sync matches** on the Lookups page asks Match-V5 for up to 20 games per
+followed account, starting after the newest game already saved. The first
+sync gets the 20 most recent games; later syncs only get new ones. If a
+player has played more than 20 games since the last sync, the oldest of
+those are skipped and the page says so.
+
+Match-V5 has no batch call, so each new game costs one request. The client
+paces requests to stay under the development key limits (20 per second,
+100 per 2 minutes), so a first sync of several accounts takes a couple of
+minutes. Finished matches never change, so each match and timeline is
+fetched once and saved in the Git-ignored `instance/` folder:
+
+```text
+instance/match_history.json   per-player summaries and last sync time
+instance/matches/<id>.json    full match details
+instance/timelines/<id>.json  timelines, fetched when first viewed
+```
+
 ## Riot account lookup
 
 The account lookup endpoint uses Account-V1 to resolve a Riot ID to its PUUID:
@@ -71,8 +123,9 @@ To apply automatic formatting, run `python -m ruff format .`.
 ```text
 app/
   config.py
-  controllers/       Flask routes and request handling
+  controllers/       Flask routes: pages and JSON APIs
   models/            Application data models
+  services/          Riot API client and tracked-account store
   static/            CSS, JavaScript, and images
   templates/         Jinja HTML views
 run.py               Application entry point

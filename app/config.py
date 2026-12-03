@@ -8,18 +8,24 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env")
 
 
+_TRACKED_ACCOUNTS_ERROR = (
+    "TRACKED_ACCOUNTS must be a JSON array of objects with "
+    "game_name and tag_line strings."
+)
+
+
 def _load_tracked_accounts():
-    accounts = json.loads(os.getenv("TRACKED_ACCOUNTS", "[]"))
+    try:
+        accounts = json.loads(os.getenv("TRACKED_ACCOUNTS", "[]"))
+    except json.JSONDecodeError as error:
+        raise ValueError(f"{_TRACKED_ACCOUNTS_ERROR} Invalid JSON: {error}") from error
     if not isinstance(accounts, list) or any(
         not isinstance(account, dict)
         or not isinstance(account.get("game_name"), str)
         or not isinstance(account.get("tag_line"), str)
         for account in accounts
     ):
-        raise ValueError(
-            "TRACKED_ACCOUNTS must be a JSON array of objects with "
-            "game_name and tag_line strings."
-        )
+        raise ValueError(_TRACKED_ACCOUNTS_ERROR)
     return accounts
 
 

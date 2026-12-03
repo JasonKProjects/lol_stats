@@ -7,6 +7,10 @@ from app.models import Player
 
 _ROUTING_REGIONS = {"americas", "asia", "europe", "sea"}
 
+# Riot's edge (Cloudflare) rejects urllib's default "Python-urllib/x.y" agent
+# with 403 / error code 1010 before the API key is even checked.
+USER_AGENT = "lol-stats/0.1"
+
 
 class RiotAPIError(Exception):
     def __init__(self, status_code: int, message: str):
@@ -27,18 +31,29 @@ def get_account_by_riot_id(
         f"https://{region}.api.riotgames.com/riot/account/v1/accounts/"
         f"by-riot-id/{quote(game_name, safe='')}/{quote(tag_line, safe='')}"
     )
-    request = Request(url, headers={"X-Riot-Token": api_key})
+    request = Request(
+        url,
+        headers={"X-Riot-Token": api_key, "User-Agent": USER_AGENT},
+    )
 
     try:
         with urlopen(request, timeout=10) as response:
             account = json.loads(response.read())
     except HTTPError as error:
+        error.close()
         if error.code == 404:
             raise RiotAPIError(404, "Riot account not found.") from error
-        if error.code in {401, 403}:
+        if error.code == 401:
             raise RiotAPIError(
                 502,
-                "Riot API rejected the key; check RIOT_API_KEY.",
+                "Riot API returned 401 Unauthorized; RIOT_API_KEY is invalid or "
+                "expired (development keys expire every 24 hours).",
+            ) from error
+        if error.code == 403:
+            raise RiotAPIError(
+                502,
+                "Riot API returned 403 Forbidden; the request was blocked or this "
+                "key cannot access Account-V1.",
             ) from error
         if error.code == 429:
             raise RiotAPIError(503, "Riot API rate limit exceeded.") from error

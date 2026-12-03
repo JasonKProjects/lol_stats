@@ -2,6 +2,7 @@ from dataclasses import asdict
 
 from flask import Blueprint, current_app, jsonify, render_template
 
+from app.services.match_store import SYNC_COUNT
 from app.services.riot_api import RiotAPIError, get_account_by_riot_id
 
 main = Blueprint("main", __name__)
@@ -32,7 +33,7 @@ def tracked_accounts():
 
 @main.get("/lookups")
 def lookups():
-    return render_template("lookups.html", active_page="lookups")
+    return render_template("lookups.html", active_page="lookups", sync_count=SYNC_COUNT)
 
 
 @main.get("/api/accounts/<string:game_name>/<string:tag_line>")

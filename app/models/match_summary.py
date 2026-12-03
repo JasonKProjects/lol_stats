@@ -1,0 +1,145 @@
+"""One player's view of a Match-V5 match and its timeline."""
+
+import re
+from dataclasses import dataclass
+
+QUEUE_NAMES = {
+    400: "Normal Draft",
+    420: "Ranked Solo/Duo",
+    430: "Normal Blind",
+    440: "Ranked Flex",
+    450: "ARAM",
+    480: "Swiftplay",
+    490: "Quickplay",
+    700: "Clash",
+    720: "ARAM Clash",
+    830: "Co-op vs AI",
+    840: "Co-op vs AI",
+    850: "Co-op vs AI",
+    870: "Co-op vs AI",
+    880: "Co-op vs AI",
+    890: "Co-op vs AI",
+    900: "ARURF",
+    1700: "Arena",
+    1900: "URF",
+}
+
+# Match-V5 uses Data Dragon champion keys; most just need spaces added.
+_CHAMPION_NAMES = {
+    "Belveth": "Bel'Veth",
+    "Chogath": "Cho'Gath",
+    "DrMundo": "Dr. Mundo",
+    "FiddleSticks": "Fiddlesticks",
+    "JarvanIV": "Jarvan IV",
+    "Kaisa": "Kai'Sa",
+    "Khazix": "Kha'Zix",
+    "KogMaw": "Kog'Maw",
+    "KSante": "K'Sante",
+    "Leblanc": "LeBlanc",
+    "MonkeyKing": "Wukong",
+    "Nunu": "Nunu & Willump",
+    "RekSai": "Rek'Sai",
+    "Renata": "Renata Glasc",
+    "Velkoz": "Vel'Koz",
+}
+
+
+def champion_display_name(key: str) -> str:
+    return _CHAMPION_NAMES.get(key) or re.sub(r"(?<=[a-z])(?=[A-Z])", " ", key)
+
+
+def queue_name(queue_id, game_mode: str) -> str:
+    return QUEUE_NAMES.get(queue_id) or (game_mode or "Unknown").title()
+
+
+@dataclass
+class MatchSummary:
+    match_id: str
+    queue: str
+    champion: str
+    position: str
+    win: bool
+    remake: bool
+    kills: int
+    deaths: int
+    assists: int
+    cs: int
+    gold: int
+    damage_to_champions: int
+    vision_score: int
+    champion_level: int
+    duration_seconds: int
+    created_at: int
+
+    @classmethod
+    def from_match(cls, match: dict, puuid: str) -> "MatchSummary | None":
+        """Summarize the match for one player, or None if they aren't in it."""
+        info = match.get("info") or {}
+        player = next(
+            (p for p in info.get("participants", []) if p.get("puuid") == puuid),
+            None,
+        )
+        if player is None:
+            return None
+        return cls(
+            match_id=match.get("metadata", {}).get("matchId", ""),
+            queue=queue_name(info.get("queueId"), info.get("gameMode", "")),
+            champion=champion_display_name(player.get("championName", "")),
+            position=(player.get("teamPosition") or "").title(),
+            win=bool(player.get("win")),
+            remake=bool(player.get("gameEndedInEarlySurrender")),
+            kills=player.get("kills", 0),
+            deaths=player.get("deaths", 0),
+            assists=player.get("assists", 0),
+            cs=player.get("totalMinionsKilled", 0)
+            + player.get("neutralMinionsKilled", 0),
+            gold=player.get("goldEarned", 0),
+            damage_to_champions=player.get("totalDamageDealtToChampions", 0),
+            vision_score=player.get("visionScore", 0),
+            champion_level=player.get("champLevel", 0),
+            duration_seconds=info.get("gameDuration", 0),
+            created_at=info.get("gameCreation", 0),
+        )
+
+
+@dataclass
+class TimelineFrame:
+    minute: int
+    gold: int
+    cs: int
+    level: int
+    xp: int
+
+
+def player_frames(timeline: dict, puuid: str) -> list[TimelineFrame] | None:
+    """Per-minute stats for one player, or None if they aren't in the match."""
+    info = timeline.get("info") or {}
+    participant_id = next(
+        (
+            p.get("participantId")
+            for p in info.get("participants", [])
+            if p.get("puuid") == puuid
+        ),
+        None,
+    )
+    if participant_id is None:
+        puuids = timeline.get("metadata", {}).get("participants", [])
+        if puuid not in puuids:
+            return None
+        participant_id = puuids.index(puuid) + 1
+
+    frames = []
+    for frame in info.get("frames", []):
+        stats = frame.get("participantFrames", {}).get(str(participant_id))
+        if not stats:
+            continue
+        frames.append(
+            TimelineFrame(
+                minute=round(frame.get("timestamp", 0) / 60000),
+                gold=stats.get("totalGold", 0),
+                cs=stats.get("minionsKilled", 0) + stats.get("jungleMinionsKilled", 0),
+                level=stats.get("level", 0),
+                xp=stats.get("xp", 0),
+            )
+        )
+    return frames

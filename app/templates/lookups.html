@@ -33,6 +33,23 @@
       data-requires-puuids attribute and app.js keeps it disabled until every
       followed account has a PUUID.
     #}
-    <div id="lookup-requests" class="actions"></div>
+    <div id="lookup-requests" class="actions">
+      <button id="sync-matches" type="button" class="button primary" data-requires-puuids>
+        Sync matches
+      </button>
+      <p id="sync-message" class="form-message" role="status" aria-live="polite">
+        Gets up to {{ sync_count }} games per account played since its last sync.
+      </p>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>Match history</h2>
+      <span class="muted">{{ sync_count }} most recent saved games</span>
+    </div>
+    <div id="match-history" aria-busy="true">
+      <p class="muted">Loading…</p>
+    </div>
   </section>
 {% endblock %}

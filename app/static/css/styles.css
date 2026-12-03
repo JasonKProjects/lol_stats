@@ -462,6 +462,109 @@ h2 {
   min-width: 5.5rem;
 }
 
+/* Match history */
+.small {
+  font-size: 0.82rem;
+}
+
+.button.small {
+  padding: 0.25rem 0.65rem;
+  font-size: 0.82rem;
+}
+
+.match-account + .match-account {
+  margin-top: 1.5rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--border);
+}
+
+.match-account-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 0.6rem;
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.data-table th {
+  padding: 0.4rem 0.6rem;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-align: left;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.data-table td {
+  padding: 0.45rem 0.6rem;
+  border-bottom: 1px solid rgb(35 50 67 / 60%);
+  white-space: nowrap;
+}
+
+.match-table tbody tr:not(.timeline-row) td:first-child {
+  border-left: 3px solid var(--border);
+}
+
+.match-table tr.result-win td:first-child {
+  border-left-color: var(--ok);
+}
+
+.match-table tr.result-loss td:first-child {
+  border-left-color: var(--error);
+}
+
+.match-table .result {
+  font-weight: 700;
+}
+
+.match-table tr.result-win .result {
+  color: var(--ok);
+}
+
+.match-table tr.result-loss .result {
+  color: var(--error);
+}
+
+.match-table tr.result-remake .result {
+  color: var(--muted);
+}
+
+.champion {
+  font-weight: 600;
+}
+
+.timeline-row > td {
+  padding: 0.5rem 0 1rem 1.5rem;
+  background: var(--bg-sunken);
+}
+
+.timeline-scroll {
+  max-width: 28rem;
+  max-height: 18rem;
+  overflow-y: auto;
+}
+
+.timeline-table th {
+  position: sticky;
+  top: 0;
+  background: var(--bg-sunken);
+}
+
 @media (max-width: 34rem) {
   .account-list li {
     flex-direction: column;

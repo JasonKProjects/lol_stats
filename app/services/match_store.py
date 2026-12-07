@@ -23,8 +23,8 @@ from pathlib import Path
 from app.models import (
     MatchSummary,
     TeamTotals,
+    lane_frames,
     lane_stats,
-    player_frames,
     team_totals,
 )
 from app.models.match_summary import QUEUE_NAMES, RANKED_SOLO_DUO, STATS_MINUTE
@@ -298,8 +298,14 @@ def write_stats_file(store: MatchStore, players: list[tuple[str, str]]) -> Path:
 
 def timeline_frames(
     store: MatchStore, match_id: str, puuid: str, api_key: str, region: str
-) -> list[dict]:
-    frames = player_frames(store.timeline(match_id, api_key, region), puuid)
-    if frames is None:
+) -> dict:
+    """{"opponent": lane opponent's champion or None, "frames": [...]}.
+
+    Match details give each player's role, which finds the lane opponent.
+    """
+    match = store.match(match_id, api_key, region)
+    result = lane_frames(match, store.timeline(match_id, api_key, region), puuid)
+    if result is None:
         raise RiotAPIError(404, "That player is not in this match.")
-    return [asdict(frame) for frame in frames]
+    opponent, frames = result
+    return {"opponent": opponent, "frames": [asdict(frame) for frame in frames]}

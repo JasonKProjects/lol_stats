@@ -86,5 +86,5 @@ def match_details(match_id: str):
 def match_timeline(match_id: str):
     api_key, region = _riot_settings()
     puuid = _check_puuid(request.args.get("puuid", ""))
-    frames = timeline_frames(_store(), match_id, puuid, api_key, region)
-    return jsonify(match_id=match_id, frames=frames)
+    timeline = timeline_frames(_store(), match_id, puuid, api_key, region)
+    return jsonify(match_id=match_id, **timeline)

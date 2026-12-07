@@ -168,6 +168,19 @@ class PageTests(unittest.TestCase):
                     self.assertIn(f">{other}</a>", html)
                 self.assertIn(f'aria-current="page">{label}</a>', html)
 
+    def test_lookups_has_three_tabs_with_panels(self):
+        html = self.client.get("/lookups").get_data(as_text=True)
+
+        for hash_name, label in (
+            ("puuids", "Gather PUUIDs"),
+            ("sync", "Match Sync Status"),
+            ("history", "Match History"),
+        ):
+            with self.subTest(tab=label):
+                self.assertIn(f'aria-controls="panel-{hash_name}"', html)
+                self.assertIn(f'data-hash="{hash_name}">{label}</button>', html)
+                self.assertIn(f'id="panel-{hash_name}"', html)
+
     def test_home_credits_author(self):
         html = self.client.get("/").get_data(as_text=True)
 

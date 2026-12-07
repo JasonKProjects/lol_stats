@@ -5,13 +5,28 @@
 {% block content %}
   <h1>Lookups</h1>
   <p class="lead">
-    Gather PUUIDs for every followed account first. Lookup requests stay locked
+    Gather PUUIDs for every followed account first. Match syncing stays locked
     until each followed account has one.
   </p>
 
-  <section class="card">
+  {#
+    Tabs: app.js wires up every [role=tablist]. Each tab's aria-controls names
+    its panel, and data-hash is the URL hash that opens it (#puuids, #sync,
+    #history), so a reload stays on the same tab.
+  #}
+  <div class="tabs" role="tablist" aria-label="Lookups">
+    <button id="tab-puuids" class="tab" type="button" role="tab"
+            aria-controls="panel-puuids" data-hash="puuids">Gather PUUIDs</button>
+    <button id="tab-sync" class="tab" type="button" role="tab"
+            aria-controls="panel-sync" data-hash="sync">Match Sync Status</button>
+    <button id="tab-history" class="tab" type="button" role="tab"
+            aria-controls="panel-history" data-hash="history">Match History</button>
+  </div>
+
+  <section id="panel-puuids" class="card tab-panel" role="tabpanel"
+           aria-labelledby="tab-puuids" tabindex="0">
     <div class="card-head">
-      <h2>1. Gather PUUIDs</h2>
+      <h2>Gather PUUIDs</h2>
       <span id="puuid-summary" class="muted"></span>
     </div>
     <div class="actions">
@@ -23,9 +38,10 @@
     </ul>
   </section>
 
-  <section class="card">
+  <section id="panel-sync" class="card tab-panel" role="tabpanel"
+           aria-labelledby="tab-sync" tabindex="0" hidden>
     <div class="card-head">
-      <h2>2. Requests</h2>
+      <h2>Match Sync Status</h2>
       <span id="requests-status" class="badge badge-locked">Locked</span>
     </div>
     {#
@@ -38,14 +54,18 @@
         Sync matches
       </button>
       <p id="sync-message" class="form-message" role="status" aria-live="polite">
-        Gets up to {{ sync_count }} Ranked Solo/Duo games per account played since its last sync, plus their 15-minute stats.
+        Gets up to {{ sync_count }} Ranked Solo/Duo games per account played since its last sync, plus their stats.
       </p>
     </div>
+    <ul id="sync-status" class="account-list compact" aria-busy="true">
+      <li class="muted">Loading…</li>
+    </ul>
   </section>
 
-  <section class="card">
+  <section id="panel-history" class="card tab-panel" role="tabpanel"
+           aria-labelledby="tab-history" tabindex="0" hidden>
     <div class="card-head">
-      <h2>Match history</h2>
+      <h2>Match History</h2>
       <span class="muted">{{ sync_count }} most recent Ranked Solo/Duo games</span>
     </div>
     <div id="match-history" aria-busy="true">

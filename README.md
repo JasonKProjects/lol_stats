@@ -40,7 +40,7 @@ re-seed from `.env`.
 | Home | `/` | Welcome page. |
 | About | `/about` | What the project does and how it works. |
 | Tracked Accounts | `/tracked-accounts` | Add accounts by Riot ID name and tag, and follow or unfollow each one. |
-| Lookups | `/lookups` | Gather PUUIDs for followed accounts, then sync and browse match history. |
+| Lookups | `/lookups` | Tabs: **Gather PUUIDs** for followed accounts, **Match Sync Status** to sync games and see when each account last synced, and **Match History** with one sub-tab per player. The URL hash (`#puuids`, `#sync`, `#history`) opens a tab directly. |
 
 Lookup request buttons belong in `#lookup-requests` in
 `app/templates/lookups.html`. Give each one a `data-requires-puuids` attribute
@@ -58,7 +58,7 @@ The pages use this JSON API:
 | `GET` | `/api/matches/by-puuid/<puuid>` | Saved match history (no Riot calls). |
 | `POST` | `/api/matches/by-puuid/<puuid>/sync` | Fetches games played since the last sync. |
 | `GET` | `/api/matches/<match_id>` | Full Match-V5 match details. |
-| `GET` | `/api/matches/<match_id>/timeline?puuid=<puuid>` | That player's gold, CS, level and XP per minute. |
+| `GET` | `/api/matches/<match_id>/timeline?puuid=<puuid>` | That player's gold, CS, level and XP per minute, each with its diff against the lane opponent (same role, other team), plus the opponent's champion. |
 
 ## Match history sync
 

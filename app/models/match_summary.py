@@ -106,47 +106,95 @@ class MatchSummary:
         )
 
 
+def _lane_pair(match: dict, puuid: str):
+    """(player, lane opponent or None, frame key function) from match details,
+    or None if the player isn't in the match. The lane opponent is the enemy
+    with the same teamPosition."""
+    participants = (match.get("info") or {}).get("participants", [])
+
+    def frame_key(participant: dict) -> str:
+        # participantId is the key in timeline frames; it matches list order.
+        return str(
+            participant.get("participantId") or participants.index(participant) + 1
+        )
+
+    player = next((p for p in participants if p.get("puuid") == puuid), None)
+    if player is None:
+        return None
+    position = player.get("teamPosition")
+    opponent = next(
+        (
+            p
+            for p in participants
+            if position
+            and p.get("teamPosition") == position
+            and p.get("teamId") != player.get("teamId")
+        ),
+        None,
+    )
+    return player, opponent, frame_key
+
+
+def _opponent_name(opponent: dict | None) -> str | None:
+    return champion_display_name(opponent.get("championName", "")) if opponent else None
+
+
 @dataclass
 class TimelineFrame:
+    """One minute of the player's game. The *_diff fields are the player
+    minus their lane opponent, or None if no opponent was found."""
+
     minute: int
     gold: int
     cs: int
     level: int
     xp: int
+    gold_diff: int | None = None
+    cs_diff: int | None = None
+    level_diff: int | None = None
+    xp_diff: int | None = None
 
 
-def player_frames(timeline: dict, puuid: str) -> list[TimelineFrame] | None:
-    """Per-minute stats for one player, or None if they aren't in the match."""
-    info = timeline.get("info") or {}
-    participant_id = next(
-        (
-            p.get("participantId")
-            for p in info.get("participants", [])
-            if p.get("puuid") == puuid
-        ),
-        None,
-    )
-    if participant_id is None:
-        puuids = timeline.get("metadata", {}).get("participants", [])
-        if puuid not in puuids:
-            return None
-        participant_id = puuids.index(puuid) + 1
+def _frame_values(stats: dict) -> dict:
+    return {
+        "gold": stats.get("totalGold", 0),
+        "cs": stats.get("minionsKilled", 0) + stats.get("jungleMinionsKilled", 0),
+        "level": stats.get("level", 0),
+        "xp": stats.get("xp", 0),
+    }
+
+
+def lane_frames(
+    match: dict, timeline: dict, puuid: str
+) -> tuple[str | None, list[TimelineFrame]] | None:
+    """Per-minute gold, CS, level and XP for one player, each with its diff
+    against the lane opponent. Returns (opponent champion, frames), or None
+    if the player isn't in the match."""
+    pair = _lane_pair(match, puuid)
+    if pair is None:
+        return None
+    player, opponent, frame_key = pair
 
     frames = []
-    for frame in info.get("frames", []):
-        stats = frame.get("participantFrames", {}).get(str(participant_id))
+    for frame in (timeline.get("info") or {}).get("frames", []):
+        participant_frames = frame.get("participantFrames", {})
+        stats = participant_frames.get(frame_key(player))
         if not stats:
             continue
+        values = _frame_values(stats)
+        opponent_stats = (
+            participant_frames.get(frame_key(opponent)) if opponent else None
+        )
+        diffs = {}
+        if opponent_stats:
+            theirs = _frame_values(opponent_stats)
+            diffs = {f"{key}_diff": values[key] - theirs[key] for key in values}
         frames.append(
             TimelineFrame(
-                minute=round(frame.get("timestamp", 0) / 60000),
-                gold=stats.get("totalGold", 0),
-                cs=stats.get("minionsKilled", 0) + stats.get("jungleMinionsKilled", 0),
-                level=stats.get("level", 0),
-                xp=stats.get("xp", 0),
+                minute=round(frame.get("timestamp", 0) / 60000), **values, **diffs
             )
         )
-    return frames
+    return _opponent_name(opponent), frames
 
 
 # Minute mark for the lane stats logged after each sync.
@@ -175,28 +223,10 @@ def lane_stats(
     counts every source (champions, minions, monsters, towers). Returns None
     if the player isn't in the match or the game ended before `minute`.
     """
-    participants = (match.get("info") or {}).get("participants", [])
-
-    def frame_key(participant: dict) -> str:
-        # participantId is the key in timeline frames; it matches list order.
-        return str(
-            participant.get("participantId") or participants.index(participant) + 1
-        )
-
-    player = next((p for p in participants if p.get("puuid") == puuid), None)
-    if player is None:
+    pair = _lane_pair(match, puuid)
+    if pair is None:
         return None
-    position = player.get("teamPosition")
-    opponent = next(
-        (
-            p
-            for p in participants
-            if position
-            and p.get("teamPosition") == position
-            and p.get("teamId") != player.get("teamId")
-        ),
-        None,
-    )
+    player, opponent, frame_key = pair
 
     # Frames come once a minute (timestamp a few ms past each mark), plus a
     # final frame when the game ends.
@@ -221,11 +251,7 @@ def lane_stats(
     opponent_gold = opponent_stats.get("totalGold", 0) if opponent_stats else None
     return LaneStats(
         minute=minute,
-        opponent=(
-            champion_display_name(opponent.get("championName", ""))
-            if opponent
-            else None
-        ),
+        opponent=_opponent_name(opponent),
         gold=gold,
         opponent_gold=opponent_gold,
         gold_diff=gold - opponent_gold if opponent_gold is not None else None,

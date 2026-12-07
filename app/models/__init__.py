@@ -3,8 +3,8 @@ from app.models.match_summary import (
     MatchSummary,
     TeamTotals,
     TimelineFrame,
+    lane_frames,
     lane_stats,
-    player_frames,
     team_totals,
 )
 from app.models.player import Player
@@ -17,8 +17,8 @@ __all__ = [
     "TeamTotals",
     "TimelineFrame",
     "TrackedAccount",
+    "lane_frames",
     "lane_stats",
-    "player_frames",
     "riot_id_key",
     "team_totals",
 ]

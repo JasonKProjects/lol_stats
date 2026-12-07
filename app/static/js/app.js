@@ -225,23 +225,57 @@ function accountSummary(history) {
   return parts.join(" · ");
 }
 
-function timelineTable(frames) {
+function signed(value) {
+  if (value > 0) return `+${value.toLocaleString()}`;
+  if (value < 0) return `−${Math.abs(value).toLocaleString()}`;
+  return "0";
+}
+
+// A diff against the lane opponent, coloured by who is ahead, with the
+// player's own value beside it.
+function diffCell(diff, own) {
+  const td = el("td");
+  if (diff === null || diff === undefined) {
+    td.append(own.toLocaleString());
+    return td;
+  }
+  const kind = diff > 0 ? "diff-up" : diff < 0 ? "diff-down" : "diff-even";
+  td.append(el("span", `diff ${kind}`, signed(diff)));
+  td.append(el("span", "muted small", ` ${own.toLocaleString()}`));
+  return td;
+}
+
+function timelineTable(data) {
+  const wrapper = el("div");
+  wrapper.append(
+    el(
+      "p",
+      "muted small timeline-caption",
+      data.opponent
+        ? `Diff vs lane opponent ${data.opponent} (green: ahead). Own value beside it.`
+        : "No lane opponent found, so only the player's own values are shown.",
+    ),
+  );
   const table = el("table", "data-table timeline-table");
-  table.append(headerRow(["Min", "Gold", "CS", "Level", "XP"]));
+  const labels = data.opponent
+    ? ["Min", "Gold diff", "CS diff", "Level diff", "XP diff"]
+    : ["Min", "Gold", "CS", "Level", "XP"];
+  table.append(headerRow(labels));
   const body = el("tbody");
-  for (const frame of frames) {
+  for (const frame of data.frames) {
     const row = el("tr");
     row.append(
       cell(String(frame.minute)),
-      cell(frame.gold.toLocaleString()),
-      cell(String(frame.cs)),
-      cell(String(frame.level)),
-      cell(frame.xp.toLocaleString()),
+      diffCell(frame.gold_diff, frame.gold),
+      diffCell(frame.cs_diff, frame.cs),
+      diffCell(frame.level_diff, frame.level),
+      diffCell(frame.xp_diff, frame.xp),
     );
     body.append(row);
   }
   table.append(body);
-  return table;
+  wrapper.append(table);
+  return wrapper;
 }
 
 function matchRow(match, puuid) {
@@ -301,7 +335,7 @@ function matchRow(match, puuid) {
           `?puuid=${encodeURIComponent(puuid)}`,
       );
       const scroll = el("div", "timeline-scroll");
-      scroll.append(timelineTable(data.frames));
+      scroll.append(timelineTable(data));
       holder.replaceChildren(scroll);
     } catch (error) {
       holder.replaceChildren(el("span", "form-message error", error.message));
@@ -336,34 +370,140 @@ function renderAccountMatches(block, account, history, note) {
   block.append(scroll);
 }
 
+/* ----- Tabs ----- */
+
+// Wires up a [role=tablist]: each tab's aria-controls names its panel.
+// Click or arrow keys switch tabs. Returns select(tab) for switching in code.
+function setupTabs(tablist, { initial, onSelect } = {}) {
+  const tabs = [...tablist.querySelectorAll('[role="tab"]')];
+
+  function select(tab, focus = false) {
+    for (const each of tabs) {
+      const selected = each === tab;
+      each.setAttribute("aria-selected", String(selected));
+      each.tabIndex = selected ? 0 : -1;
+      document.getElementById(each.getAttribute("aria-controls")).hidden = !selected;
+    }
+    if (focus) tab.focus();
+    if (onSelect) onSelect(tab);
+  }
+
+  tablist.addEventListener("click", (event) => {
+    const tab = event.target.closest('[role="tab"]');
+    if (tabs.includes(tab)) select(tab);
+  });
+  tablist.addEventListener("keydown", (event) => {
+    const index = tabs.indexOf(document.activeElement);
+    if (index < 0) return;
+    const next = { ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: tabs.length - 1 }[
+      event.key
+    ];
+    if (next === undefined) return;
+    event.preventDefault();
+    select(tabs[(next + tabs.length) % tabs.length], true);
+  });
+
+  select(initial && tabs.includes(initial) ? initial : tabs[0]);
+  return select;
+}
+
+/* ----- Match sync status and match history ----- */
+
+const PLAYER_TAB_KEY = "lookups-player";
+
+function syncStatusText(history) {
+  if (!history.synced_at) return "Not synced yet";
+  const games = history.saved_count;
+  return `Synced ${timeAgo(history.synced_at * 1000)} · ${games} game${games === 1 ? "" : "s"} saved`;
+}
+
 function initMatchHistory() {
   const container = document.getElementById("match-history");
+  const statusList = document.getElementById("sync-status");
   const syncButton = document.getElementById("sync-matches");
   const message = document.getElementById("sync-message");
   if (!container || !syncButton) return () => {};
 
   let accounts = [];
-  const blocks = new Map();
+  // Per PUUID: { block, statusText, statusBadge } for updating after a sync.
+  const views = new Map();
+
+  function setStatus(account, history, badgeText, badgeKind) {
+    const view = views.get(account.puuid);
+    if (history) view.statusText.textContent = syncStatusText(history);
+    view.statusBadge.textContent = badgeText || "";
+    view.statusBadge.className = `badge ${badgeKind || ""}`;
+    view.statusBadge.hidden = !badgeText;
+  }
 
   function show(state) {
     setBusy(container, false);
+    setBusy(statusList, false);
     accounts = state.puuids_ready
       ? state.accounts.filter((account) => account.following && account.puuid)
       : [];
     container.replaceChildren();
-    blocks.clear();
+    statusList.replaceChildren();
+    views.clear();
     if (accounts.length === 0) {
-      container.append(el("p", "muted", "Gather PUUIDs for every followed account first."));
+      const text = "Gather PUUIDs for every followed account first.";
+      container.append(el("p", "muted", text));
+      statusList.append(el("li", "muted", text));
       return;
     }
-    for (const account of accounts) {
-      const block = el("article", "match-account", "Loading…");
-      blocks.set(account.puuid, block);
+
+    // One sub-tab per player; the last one viewed is remembered.
+    const tablist = el("div", "tabs sub-tabs");
+    tablist.setAttribute("role", "tablist");
+    tablist.setAttribute("aria-label", "Players");
+    container.append(tablist);
+    const remembered = localStorage.getItem(PLAYER_TAB_KEY);
+    let initial = null;
+
+    for (const [index, account] of accounts.entries()) {
+      const tab = el("button", "tab");
+      tab.type = "button";
+      tab.id = `player-tab-${index}`;
+      tab.dataset.puuid = account.puuid;
+      tab.setAttribute("role", "tab");
+      tab.setAttribute("aria-controls", `player-panel-${index}`);
+      tab.append(riotIdNode(account));
+      tablist.append(tab);
+      if (account.puuid === remembered) initial = tab;
+
+      const block = el("article", "match-account tab-panel", "Loading…");
+      block.id = `player-panel-${index}`;
+      block.tabIndex = 0;
+      block.hidden = true;
+      block.setAttribute("role", "tabpanel");
+      block.setAttribute("aria-labelledby", tab.id);
       container.append(block);
+
+      const row = el("li");
+      const statusText = el("span", "muted small", "Loading…");
+      const statusBadge = el("span", "badge");
+      statusBadge.hidden = true;
+      const details = el("span", "sync-status-details");
+      details.append(statusText, statusBadge);
+      row.append(riotIdNode(account), details);
+      statusList.append(row);
+
+      views.set(account.puuid, { block, statusText, statusBadge });
       request(matchesUrl(account.puuid))
-        .then((history) => renderAccountMatches(block, account, history))
-        .catch((error) => block.replaceChildren(el("p", "form-message error", error.message)));
+        .then((history) => {
+          renderAccountMatches(block, account, history);
+          setStatus(account, history);
+        })
+        .catch((error) => {
+          block.replaceChildren(el("p", "form-message error", error.message));
+          setStatus(account, null, error.message, "badge-error");
+        });
     }
+
+    setupTabs(tablist, {
+      initial,
+      onSelect: (tab) => localStorage.setItem(PLAYER_TAB_KEY, tab.dataset.puuid),
+    });
   }
 
   syncButton.addEventListener("click", async () => {
@@ -371,13 +511,15 @@ function initMatchHistory() {
     let added = 0;
     let gaps = 0;
     const failures = [];
+    for (const account of accounts) setStatus(account, null, "Waiting");
     for (const [index, account] of accounts.entries()) {
       showMessage(
         message,
         `Syncing ${account.riot_id} (${index + 1} of ${accounts.length})… ` +
           "Pauses are Riot's rate limit, not a hang.",
       );
-      const block = blocks.get(account.puuid);
+      setStatus(account, null, "Syncing…", "badge-locked");
+      const { block } = views.get(account.puuid);
       try {
         const history = await request(matchesUrl(account.puuid, "/sync"), { method: "POST" });
         added += history.sync.new;
@@ -386,11 +528,16 @@ function initMatchHistory() {
         if (history.sync.error) {
           failures.push(account.riot_id);
           note = el("p", "form-message error", `Stopped early: ${history.sync.error}`);
+          setStatus(account, history, `Stopped early: ${history.sync.error}`, "badge-error");
+        } else {
+          const gap = history.sync.may_have_gap ? " · some older games skipped" : "";
+          setStatus(account, history, `+${history.sync.new} new${gap}`, "badge-ok");
         }
         renderAccountMatches(block, account, history, note);
       } catch (error) {
         failures.push(account.riot_id);
         block.prepend(el("p", "form-message error", error.message));
+        setStatus(account, null, error.message, "badge-error");
       }
     }
     let text =
@@ -417,7 +564,27 @@ function initLookups() {
   const message = document.getElementById("gather-message");
   const showMatches = initMatchHistory();
 
+  // Main tabs. The URL hash keeps the open tab across reloads; with no hash,
+  // Match History opens once PUUIDs are ready.
+  const tabList = document.querySelector('.tabs[aria-label="Lookups"]');
+  const tabForHash = () =>
+    tabList.querySelector(`[data-hash="${CSS.escape(location.hash.slice(1))}"]`);
+  const hashTab = tabForHash();
+  const selectTab = setupTabs(tabList, {
+    initial: hashTab,
+    onSelect: (tab) => window.history.replaceState(null, "", `#${tab.dataset.hash}`),
+  });
+  window.addEventListener("hashchange", () => {
+    const tab = tabForHash();
+    if (tab) selectTab(tab);
+  });
+  let firstRender = true;
+
   function render(state, results = []) {
+    if (firstRender && !hashTab && state.puuids_ready) {
+      selectTab(document.getElementById("tab-history"));
+    }
+    firstRender = false;
     setBusy(list, false);
     list.replaceChildren();
     const followed = state.accounts.filter((account) => account.following);

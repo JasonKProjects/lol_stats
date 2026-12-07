@@ -80,21 +80,15 @@ class MatchesApiTests(unittest.TestCase):
         self.assertEqual(list(players), ["Player One#NA1"])
         self.assertEqual(players["Player One#NA1"][0]["gold_diff"], 750)
 
-    @patch(TIMELINE)
-    def test_timeline_for_player(self, mock_timeline):
-        mock_timeline.return_value = {
-            "metadata": {"participants": [PUUID]},
-            "info": {
-                "frames": [
-                    {"timestamp": 60000, "participantFrames": {"1": {"totalGold": 900}}}
-                ]
-            },
-        }
-
+    @patch(TIMELINE, side_effect=fetch_fake_timeline)
+    @patch(MATCH, side_effect=fetch_fake_match)
+    def test_timeline_for_player_with_lane_diffs(self, _match, _timeline):
         response = self.client.get(f"/api/matches/NA1_5/timeline?puuid={PUUID}")
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json["frames"][0]["gold"], 900)
+        self.assertEqual(response.json["opponent"], "Ahri")
+        self.assertEqual(response.json["frames"][15]["gold_diff"], 750)
+        self.assertEqual(response.json["frames"][15]["cs_diff"], 15)
 
     def test_rejects_bad_ids(self):
         self.assertEqual(

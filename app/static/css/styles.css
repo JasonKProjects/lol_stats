@@ -554,7 +554,7 @@ h2 {
 }
 
 .timeline-scroll {
-  max-width: 28rem;
+  max-width: 36rem;
   max-height: 18rem;
   overflow-y: auto;
 }
@@ -574,4 +574,113 @@ h2 {
   .hash {
     display: none;
   }
+}
+
+/* Tabs: the selected tab joins the card below it. */
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.tab {
+  position: relative;
+  margin-bottom: -1px;
+  padding: 0.6rem 1rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius) var(--radius) 0 0;
+  color: var(--muted);
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tab:hover {
+  color: var(--text);
+}
+
+.tab[aria-selected="true"] {
+  z-index: 1;
+  border-color: var(--border);
+  border-bottom-color: var(--bg-raised);
+  color: var(--gold-strong);
+  background: var(--bg-raised);
+}
+
+.tab:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: -2px;
+}
+
+.card.tab-panel {
+  border-top-left-radius: 0;
+}
+
+.tab-panel:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+}
+
+/* Player tabs inside Match History: pills, so they read as a second level. */
+.sub-tabs {
+  gap: 0.4rem;
+  margin-bottom: 1rem;
+  padding-bottom: 0.9rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.sub-tabs .tab {
+  margin-bottom: 0;
+  padding: 0.35rem 0.8rem;
+  border-color: var(--border);
+  border-radius: 999px;
+  font-weight: 500;
+}
+
+.sub-tabs .tab[aria-selected="true"] {
+  border-color: var(--gold);
+  color: var(--bg);
+  background: var(--gold);
+}
+
+.sub-tabs .tab[aria-selected="true"] .tag {
+  color: inherit;
+  opacity: 0.75;
+}
+
+/* One player shows at a time, so drop the divider between stacked accounts. */
+.match-account.tab-panel {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.sync-status-details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+/* Timeline diffs against the lane opponent */
+.timeline-caption {
+  margin: 0 0 0.4rem;
+}
+
+.diff {
+  font-weight: 600;
+}
+
+.diff-up {
+  color: var(--ok);
+}
+
+.diff-down {
+  color: var(--error);
+}
+
+.diff-even {
+  color: var(--muted);
 }

@@ -5,7 +5,7 @@ from dataclasses import asdict
 from pathlib import Path
 from unittest.mock import patch
 
-from app.models import MatchSummary, lane_stats, player_frames, team_totals
+from app.models import MatchSummary, lane_frames, lane_stats, team_totals
 from app.services.match_store import (
     STATS_KEY,
     SYNC_COUNT,
@@ -77,7 +77,9 @@ def fake_match(
 
 
 def fake_timeline(minutes=30):
-    """Opponent (participant 1) earns 300 gold a minute, the player 350."""
+    """Per minute, the opponent (participant 1) gets 300 gold, 7 CS and 350 XP
+    and the player 350 gold, 8 CS and 400 XP. The player levels every 2
+    minutes, the opponent every 3."""
     return {
         "metadata": {"participants": ["someone", PUUID]},
         "info": {
@@ -85,9 +87,17 @@ def fake_timeline(minutes=30):
                 {
                     "timestamp": minute * 60_000 + 250,
                     "participantFrames": {
-                        "1": {"totalGold": 500 + minute * 300},
+                        "1": {
+                            "totalGold": 500 + minute * 300,
+                            "minionsKilled": minute * 7,
+                            "level": 1 + minute // 3,
+                            "xp": minute * 350,
+                        },
                         "2": {
                             "totalGold": 500 + minute * 350,
+                            "minionsKilled": minute * 8,
+                            "level": 1 + minute // 2,
+                            "xp": minute * 400,
                             "damageStats": {
                                 "totalDamageDoneToChampions": minute * 400,
                                 "totalDamageTaken": minute * 500,
@@ -145,39 +155,29 @@ class MatchSummaryTests(unittest.TestCase):
     def test_player_not_in_match(self):
         self.assertIsNone(MatchSummary.from_match(fake_match("NA1_1", 1), "other"))
 
-    def test_timeline_frames_for_player(self):
-        timeline = {
-            "metadata": {"participants": ["someone", PUUID]},
-            "info": {
-                "frames": [
-                    {
-                        "timestamp": 0,
-                        "participantFrames": {
-                            "2": {"totalGold": 500, "level": 1, "xp": 0}
-                        },
-                    },
-                    {
-                        "timestamp": 60_250,
-                        "participantFrames": {
-                            "2": {
-                                "totalGold": 700,
-                                "level": 2,
-                                "xp": 300,
-                                "minionsKilled": 4,
-                                "jungleMinionsKilled": 1,
-                            }
-                        },
-                    },
-                ]
-            },
-        }
+    def test_timeline_diffs_against_lane_opponent(self):
+        opponent, frames = lane_frames(fake_match("NA1_1", 1), fake_timeline(), PUUID)
 
-        frames = player_frames(timeline, PUUID)
+        self.assertEqual(opponent, "Ahri")
+        self.assertEqual(frames[0].minute, 0)
+        minute_15 = frames[15]
+        self.assertEqual((minute_15.gold, minute_15.gold_diff), (5750, 750))
+        self.assertEqual((minute_15.cs, minute_15.cs_diff), (120, 15))
+        self.assertEqual((minute_15.level, minute_15.level_diff), (8, 2))
+        self.assertEqual((minute_15.xp, minute_15.xp_diff), (6000, 750))
 
-        self.assertEqual([f.minute for f in frames], [0, 1])
-        self.assertEqual(frames[1].gold, 700)
-        self.assertEqual(frames[1].cs, 5)
-        self.assertIsNone(player_frames(timeline, "stranger"))
+    def test_timeline_without_lane_opponent_has_no_diffs(self):
+        match = fake_match("NA1_1", 1)
+        match["info"]["participants"][0]["teamPosition"] = "MIDDLE"
+
+        opponent, frames = lane_frames(match, fake_timeline(), PUUID)
+
+        self.assertIsNone(opponent)
+        self.assertEqual(frames[15].gold, 5750)
+        self.assertIsNone(frames[15].gold_diff)
+
+    def test_timeline_player_not_in_match(self):
+        self.assertIsNone(lane_frames(fake_match("NA1_1", 1), fake_timeline(), "x"))
 
 
 class LaneStatsTests(unittest.TestCase):

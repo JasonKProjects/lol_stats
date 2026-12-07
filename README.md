@@ -79,7 +79,7 @@ saved in the Git-ignored `instance/` folder:
 instance/match_history.json   per-player summaries and last sync time
 instance/matches/<id>.json    full match details
 instance/timelines/<id>.json  timelines, saved only when viewed (over 1 MB each)
-instance/stats_at_15.json     15-minute lane stats per followed account
+instance/stats_at_15.json     15-minute and team stats per followed account
 ```
 
 ### 15-minute lane stats
@@ -92,6 +92,23 @@ its stats at 15 minutes:
   enemy with the same role). Empty if no opponent was found.
 - **Damage dealt:** total damage to champions.
 - **Damage taken:** total damage taken from every source.
+
+### Team totals
+
+Each game also gets end-of-game totals for the player's team and the enemy
+team, added up from the saved match details (no extra requests):
+
+- **CS:** lane minions plus jungle monsters.
+- **Gold:** total gold earned.
+- **Damage to champions** by type: physical, magic and true.
+- **Healing and shielding:** total healing (including self-healing) plus
+  shields on teammates. Riot doesn't report shields a player puts on
+  themselves.
+
+A `diff` for each of these is the player's team minus the enemy team, so a
+positive number means the player's team had more.
+
+### Stats file
 
 Games that ended before 15 minutes have no stats. After each sync,
 `instance/stats_at_15.json` is rewritten with every followed account's newest

@@ -232,3 +232,43 @@ def lane_stats(
         damage_dealt=damage.get("totalDamageDoneToChampions", 0),
         damage_taken=damage.get("totalDamageTaken", 0),
     )
+
+
+@dataclass
+class TeamTotals:
+    """End-of-game totals for one team, added up over its five players."""
+
+    cs: int
+    gold: int
+    physical_damage: int
+    magic_damage: int
+    true_damage: int
+    heal_and_shield: int
+
+    @classmethod
+    def from_players(cls, players: list[dict]) -> "TeamTotals":
+        def total(*fields: str) -> int:
+            return sum(p.get(field, 0) for p in players for field in fields)
+
+        return cls(
+            cs=total("totalMinionsKilled", "neutralMinionsKilled"),
+            gold=total("goldEarned"),
+            # Damage to champions only, split by type.
+            physical_damage=total("physicalDamageDealtToChampions"),
+            magic_damage=total("magicDamageDealtToChampions"),
+            true_damage=total("trueDamageDealtToChampions"),
+            # totalHeal includes self-healing. Riot only reports shields put
+            # on teammates; shields a player puts on themselves aren't counted.
+            heal_and_shield=total("totalHeal", "totalDamageShieldedOnTeammates"),
+        )
+
+
+def team_totals(match: dict, puuid: str) -> tuple[TeamTotals, TeamTotals] | None:
+    """(player's team, enemy team) totals, or None if the player isn't in it."""
+    participants = (match.get("info") or {}).get("participants", [])
+    player = next((p for p in participants if p.get("puuid") == puuid), None)
+    if player is None:
+        return None
+    team = [p for p in participants if p.get("teamId") == player.get("teamId")]
+    enemy = [p for p in participants if p.get("teamId") != player.get("teamId")]
+    return TeamTotals.from_players(team), TeamTotals.from_players(enemy)

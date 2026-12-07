@@ -5,10 +5,11 @@ from dataclasses import asdict
 from pathlib import Path
 from unittest.mock import patch
 
-from app.models import MatchSummary, lane_stats, player_frames
+from app.models import MatchSummary, lane_stats, player_frames, team_totals
 from app.services.match_store import (
     STATS_KEY,
     SYNC_COUNT,
+    TEAM_KEY,
     MatchStore,
     sync_matches,
     write_stats_file,
@@ -43,6 +44,10 @@ def fake_match(
                     "teamPosition": "BOTTOM",
                     "championName": "Ahri",
                     "win": not win,
+                    "totalMinionsKilled": 150,
+                    "goldEarned": 11000,
+                    "magicDamageDealtToChampions": 9000,
+                    "totalHeal": 3000,
                 },
                 {
                     "puuid": PUUID,
@@ -58,6 +63,11 @@ def fake_match(
                     "neutralMinionsKilled": 12,
                     "goldEarned": 13000,
                     "totalDamageDealtToChampions": 25000,
+                    "physicalDamageDealtToChampions": 15000,
+                    "magicDamageDealtToChampions": 8000,
+                    "trueDamageDealtToChampions": 2000,
+                    "totalHeal": 4000,
+                    "totalDamageShieldedOnTeammates": 500,
                     "visionScore": 30,
                     "champLevel": 16,
                 },
@@ -443,3 +453,79 @@ class SyncTests(unittest.TestCase):
             [games[0][k] for k in ("gold_diff", "damage_dealt", "damage_taken")],
             [750, 6000, 7500],
         )
+        self.assertEqual(games[0]["duration_seconds"], 1800)
+        self.assertEqual(games[0]["team"]["heal_and_shield"], 4500)
+        self.assertEqual(games[0]["enemy"]["heal_and_shield"], 3000)
+        self.assertEqual(
+            games[0]["diff"],
+            {
+                "cs": 62,
+                "gold": 2000,
+                "physical_damage": 15000,
+                "magic_damage": -1000,
+                "true_damage": 2000,
+                "heal_and_shield": 1500,
+            },
+        )
+
+    def test_team_totals_backfilled_without_timeline_requests(self, mock_match):
+        with patch(IDS, return_value=["NA1_1"]):
+            self.sync()
+        history = self.store.history(PUUID)
+        del history["matches"][0][TEAM_KEY]
+        self.store.save_history(PUUID, history["matches"], synced_at=1)
+        self.mock_timeline.reset_mock()
+
+        with patch(IDS, return_value=["NA1_1"]):
+            self.sync()
+
+        self.mock_timeline.assert_not_called()
+        totals = self.store.history(PUUID)["matches"][0][TEAM_KEY]
+        self.assertEqual(totals["team"]["cs"], 212)
+        self.assertEqual(totals["enemy"]["cs"], 150)
+
+    def test_team_totals_missing_a_stat_are_recomputed(self, _mock_match):
+        with patch(IDS, return_value=["NA1_1"]):
+            self.sync()
+        history = self.store.history(PUUID)
+        for side in ("team", "enemy"):
+            del history["matches"][0][TEAM_KEY][side]["gold"]
+        self.store.save_history(PUUID, history["matches"], synced_at=1)
+
+        with patch(IDS, return_value=["NA1_1"]):
+            self.sync()
+
+        totals = self.store.history(PUUID)["matches"][0][TEAM_KEY]
+        self.assertEqual(
+            (totals["team"]["gold"], totals["enemy"]["gold"]), (13000, 11000)
+        )
+
+
+class TeamTotalsTests(unittest.TestCase):
+    def test_adds_up_each_team(self):
+        match = fake_match("NA1_1", 1)
+        match["info"]["participants"].append(
+            {
+                "puuid": "teammate",
+                "teamId": 100,
+                "totalMinionsKilled": 20,
+                "neutralMinionsKilled": 100,
+                "goldEarned": 9000,
+                "physicalDamageDealtToChampions": 5000,
+                "totalHeal": 1000,
+                "totalDamageShieldedOnTeammates": 2000,
+            }
+        )
+
+        team, enemy = team_totals(match, PUUID)
+
+        self.assertEqual(team.cs, 332)
+        self.assertEqual((team.gold, enemy.gold), (22000, 11000))
+        self.assertEqual(team.physical_damage, 20000)
+        self.assertEqual(team.magic_damage, 8000)
+        self.assertEqual(team.true_damage, 2000)
+        self.assertEqual(team.heal_and_shield, 7500)
+        self.assertEqual((enemy.cs, enemy.magic_damage), (150, 9000))
+
+    def test_player_not_in_match(self):
+        self.assertIsNone(team_totals(fake_match("NA1_1", 1), "stranger"))

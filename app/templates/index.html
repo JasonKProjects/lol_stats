@@ -1,22 +1,28 @@
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>League Stats</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}">
-  </head>
-  <body>
-    <main>
-      <h1>League Stats</h1>
-      <p>Tracked League of Legends accounts</p>
-      <ul>
-        {% for account in accounts %}
-          <li>{{ account.game_name }}#{{ account.tag_line }}</li>
-        {% else %}
-          <li>No accounts configured yet.</li>
-        {% endfor %}
-      </ul>
-    </main>
-  </body>
-</html>
+{% extends "base.html" %}
+
+{% block content %}
+  <section class="hero">
+    <p class="eyebrow">Welcome, summoner</p>
+    <h1>{{ site_name }}</h1>
+    <p class="lead">
+      A small home-grown tool for keeping tabs on League of Legends accounts and
+      pulling their stats straight from Riot's API.
+    </p>
+    <p class="byline">Authored by {{ author }}.</p>
+  </section>
+
+  <section class="card-grid">
+    <a class="card card-link" href="{{ url_for('main.tracked_accounts') }}">
+      <h2>Tracked Accounts</h2>
+      <p>Add Riot IDs and choose which accounts you follow.</p>
+    </a>
+    <a class="card card-link" href="{{ url_for('main.lookups') }}">
+      <h2>Lookups</h2>
+      <p>Gather PUUIDs for the accounts you follow, then run lookups.</p>
+    </a>
+    <a class="card card-link" href="{{ url_for('main.about') }}">
+      <h2>About</h2>
+      <p>What this project is and how it works.</p>
+    </a>
+  </section>
+{% endblock %}

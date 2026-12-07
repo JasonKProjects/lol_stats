@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+
+{% block title %}About · {{ site_name }}{% endblock %}
+
+{% block content %}
+  <h1>About</h1>
+  <p class="lead">
+    {{ site_name }} takes the League of Legends players you care about and looks
+    up their account information using Riot Games' developer API.
+  </p>
+
+  <section class="card">
+    <h2>How it works</h2>
+    <ol class="steps">
+      <li>
+        <strong>Track accounts.</strong> Add players by Riot ID (<code>name#tag</code>)
+        on the Tracked Accounts page.
+      </li>
+      <li>
+        <strong>Follow the ones you want.</strong> Each account has a follow switch.
+        Only followed accounts are included in lookups.
+      </li>
+      <li>
+        <strong>Gather PUUIDs.</strong> Riot identifies every player by a PUUID.
+        The Lookups page fetches it once for each followed account.
+      </li>
+      <li>
+        <strong>Run lookups.</strong> With every followed account's PUUID in hand,
+        the lookup requests unlock.
+      </li>
+    </ol>
+  </section>
+
+  <section class="card">
+    <h2>Under the hood</h2>
+    <p>
+      A Flask app in an MVC layout, calling Riot's Account-V1 API with a
+      development key. Tracked accounts are saved locally on this machine and are
+      never committed to Git.
+    </p>
+    <p class="muted">
+      Built by {{ author }} as a personal project. Not endorsed by Riot Games.
+    </p>
+  </section>
+{% endblock %}

@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+
+{% block title %}Tracked Accounts · {{ site_name }}{% endblock %}
+
+{% block content %}
+  <h1>Tracked Accounts</h1>
+  <p class="lead">Add players by Riot ID and switch following on or off.</p>
+
+  <form id="add-account-form" class="card add-account" novalidate>
+    <label class="field field-name">
+      <span>Riot ID</span>
+      <input id="riot-name" name="riot_name" type="text" autocomplete="off"
+             placeholder="Player name" maxlength="40" required>
+    </label>
+    <span class="hash" aria-hidden="true">#</span>
+    <label class="field field-tag">
+      <span>Tag</span>
+      <input id="riot-tag" name="riot_tag" type="text" autocomplete="off"
+             placeholder="NA1" maxlength="5" required>
+    </label>
+    <button type="submit" class="button primary">Add account</button>
+    <p id="add-account-message" class="form-message" role="status" aria-live="polite"></p>
+  </form>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>Accounts</h2>
+      <span id="follow-count" class="muted"></span>
+    </div>
+    <ul id="account-list" class="account-list" aria-busy="true">
+      <li class="muted">Loading…</li>
+    </ul>
+  </section>
+{% endblock %}

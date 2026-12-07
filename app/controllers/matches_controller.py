@@ -7,6 +7,7 @@ from app.services.match_store import (
     MatchStore,
     sync_matches,
     timeline_frames,
+    write_stats_file,
 )
 from app.services.riot_api import PUUID_PATTERN, RiotAPIError
 
@@ -64,7 +65,15 @@ def sync(puuid: str):
     """Fetch games played since the newest saved one (up to SYNC_COUNT)."""
     api_key, region = _riot_settings()
     result = sync_matches(_store(), _check_puuid(puuid), api_key, region)
+    _write_stats_file()
     return jsonify(_history(puuid, sync=result))
+
+
+def _write_stats_file() -> None:
+    """Rewrite the stats file for every followed account with a PUUID."""
+    accounts = current_app.extensions["account_store"].list()
+    players = [(a.riot_id, a.puuid) for a in accounts if a.following and a.puuid]
+    write_stats_file(_store(), players)
 
 
 @matches_api.get("/<string:match_id>")

@@ -1,11 +1,18 @@
 import json
 import tempfile
 import unittest
+from dataclasses import asdict
 from pathlib import Path
 from unittest.mock import patch
 
-from app.models import MatchSummary, player_frames
-from app.services.match_store import SYNC_COUNT, MatchStore, sync_matches
+from app.models import MatchSummary, lane_stats, player_frames
+from app.services.match_store import (
+    STATS_KEY,
+    SYNC_COUNT,
+    MatchStore,
+    sync_matches,
+    write_stats_file,
+)
 from app.services.riot_api import RiotAPIError
 
 PUUID = "puuid-me"
@@ -29,9 +36,18 @@ def fake_match(
             "queueId": queue_id,
             "gameMode": "CLASSIC",
             "participants": [
-                {"puuid": "someone", "championName": "Ahri", "win": not win},
+                {
+                    "puuid": "someone",
+                    "participantId": 1,
+                    "teamId": 200,
+                    "teamPosition": "BOTTOM",
+                    "championName": "Ahri",
+                    "win": not win,
+                },
                 {
                     "puuid": PUUID,
+                    "participantId": 2,
+                    "teamId": 100,
                     "championName": champion,
                     "teamPosition": "BOTTOM",
                     "win": win,
@@ -48,6 +64,35 @@ def fake_match(
             ],
         },
     }
+
+
+def fake_timeline(minutes=30):
+    """Opponent (participant 1) earns 300 gold a minute, the player 350."""
+    return {
+        "metadata": {"participants": ["someone", PUUID]},
+        "info": {
+            "frames": [
+                {
+                    "timestamp": minute * 60_000 + 250,
+                    "participantFrames": {
+                        "1": {"totalGold": 500 + minute * 300},
+                        "2": {
+                            "totalGold": 500 + minute * 350,
+                            "damageStats": {
+                                "totalDamageDoneToChampions": minute * 400,
+                                "totalDamageTaken": minute * 500,
+                            },
+                        },
+                    },
+                }
+                for minute in range(minutes + 1)
+            ]
+        },
+    }
+
+
+def fetch_fake_timeline(_match_id, _api_key, _region):
+    return fake_timeline()
 
 
 def created_seconds(match_number: int) -> int:
@@ -125,11 +170,43 @@ class MatchSummaryTests(unittest.TestCase):
         self.assertIsNone(player_frames(timeline, "stranger"))
 
 
+class LaneStatsTests(unittest.TestCase):
+    def test_stats_at_15_against_lane_opponent(self):
+        stats = lane_stats(fake_match("NA1_1", 1), fake_timeline(), PUUID)
+
+        self.assertEqual(stats.minute, 15)
+        self.assertEqual(stats.opponent, "Ahri")
+        self.assertEqual((stats.gold, stats.opponent_gold), (5750, 5000))
+        self.assertEqual(stats.gold_diff, 750)
+        self.assertEqual(stats.damage_dealt, 6000)
+        self.assertEqual(stats.damage_taken, 7500)
+
+    def test_game_over_before_15_minutes(self):
+        stats = lane_stats(fake_match("NA1_1", 1), fake_timeline(minutes=4), PUUID)
+
+        self.assertIsNone(stats)
+
+    def test_no_lane_opponent_leaves_gold_diff_empty(self):
+        match = fake_match("NA1_1", 1)
+        match["info"]["participants"][0]["teamPosition"] = "MIDDLE"
+
+        stats = lane_stats(match, fake_timeline(), PUUID)
+
+        self.assertIsNone(stats.opponent)
+        self.assertIsNone(stats.gold_diff)
+        self.assertEqual(stats.damage_dealt, 6000)
+
+    def test_player_not_in_match(self):
+        self.assertIsNone(lane_stats(fake_match("NA1_1", 1), fake_timeline(), "x"))
+
+
 @patch(MATCH, side_effect=fetch_fake_match)
 class SyncTests(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.store = MatchStore(Path(self._tmp.name))
+        self.mock_timeline = patch(TIMELINE, side_effect=fetch_fake_timeline).start()
+        self.addCleanup(patch.stopall)
 
     def tearDown(self):
         self._tmp.cleanup()
@@ -294,3 +371,75 @@ class SyncTests(unittest.TestCase):
     def test_rejects_unsafe_match_id_for_cache_path(self, _mock_match):
         with self.assertRaises(RiotAPIError):
             self.store.match("../tracked_accounts", "key", "americas")
+
+    def test_sync_adds_15_minute_stats_without_keeping_timelines(self, _mock_match):
+        with patch(IDS, return_value=["NA1_2", "NA1_1"]):
+            result = self.sync()
+
+        self.assertIsNone(result["error"])
+        saved = self.store.history(PUUID)["matches"]
+        self.assertEqual([m[STATS_KEY]["gold_diff"] for m in saved], [750, 750])
+        self.assertEqual(self.mock_timeline.call_count, 2)
+        self.assertFalse((Path(self._tmp.name) / "timelines").exists())
+
+    def test_stats_are_backfilled_once(self, _mock_match):
+        summary = MatchSummary.from_match(fetch_fake_match("NA1_1", "", ""), PUUID)
+        self.store.save_history(PUUID, [asdict(summary)], synced_at=1)
+
+        with patch(IDS, return_value=["NA1_1"]):
+            self.sync()
+            self.sync()
+
+        self.mock_timeline.assert_called_once()
+        saved = self.store.history(PUUID)["matches"]
+        self.assertEqual(saved[0][STATS_KEY]["damage_taken"], 7500)
+
+    def test_short_game_is_marked_without_stats(self, _mock_match):
+        self.mock_timeline.side_effect = lambda *_: fake_timeline(minutes=3)
+
+        with patch(IDS, return_value=["NA1_1"]):
+            self.sync()
+            self.sync()
+
+        self.assertIsNone(self.store.history(PUUID)["matches"][0][STATS_KEY])
+        self.mock_timeline.assert_called_once()
+
+    def test_timeline_failure_is_reported_and_retried(self, _mock_match):
+        self.mock_timeline.side_effect = RiotAPIError(503, "Riot API rate limit")
+
+        with patch(IDS, return_value=["NA1_1"]):
+            result = self.sync()
+
+        self.assertIn("rate limit", result["error"])
+        self.assertNotIn(STATS_KEY, self.store.history(PUUID)["matches"][0])
+
+        self.mock_timeline.side_effect = fetch_fake_timeline
+        with patch(IDS, return_value=["NA1_1"]):
+            result = self.sync()
+
+        self.assertIsNone(result["error"])
+        self.assertIn(STATS_KEY, self.store.history(PUUID)["matches"][0])
+
+    def test_stats_file_lists_each_players_games(self, _mock_match):
+        with patch(IDS, return_value=["NA1_2", "NA1_1"]):
+            self.sync()
+        self.mock_timeline.side_effect = lambda *_: fake_timeline(minutes=3)
+        with patch(IDS, return_value=["NA1_3", "NA1_2", "NA1_1"]):
+            self.sync()
+
+        path = write_stats_file(
+            self.store, [("Me#NA1", PUUID), ("Nobody#NA1", "puuid-nobody")]
+        )
+
+        data = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(data["minute"], 15)
+        self.assertEqual(data["players"]["Nobody#NA1"], [])
+        games = data["players"]["Me#NA1"]
+        # NA1_3 ended before 15 minutes, so it is left out.
+        self.assertEqual([g["match_id"] for g in games], ["NA1_2", "NA1_1"])
+        self.assertEqual(games[0]["result"], "Win")
+        self.assertEqual(games[0]["opponent"], "Ahri")
+        self.assertEqual(
+            [games[0][k] for k in ("gold_diff", "damage_dealt", "damage_taken")],
+            [750, 6000, 7500],
+        )

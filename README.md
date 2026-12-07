@@ -72,14 +72,30 @@ those are skipped and the page says so.
 Match-V5 has no batch call, so each new game costs one request. The client
 paces requests to stay under the development key limits (20 per second,
 100 per 2 minutes), so a first sync of several accounts takes a couple of
-minutes. Finished matches never change, so each match and timeline is
-fetched once and saved in the Git-ignored `instance/` folder:
+minutes. Finished matches never change, so each match is fetched once and
+saved in the Git-ignored `instance/` folder:
 
 ```text
 instance/match_history.json   per-player summaries and last sync time
 instance/matches/<id>.json    full match details
-instance/timelines/<id>.json  timelines, fetched when first viewed
+instance/timelines/<id>.json  timelines, saved only when viewed (over 1 MB each)
+instance/stats_at_15.json     15-minute lane stats per followed account
 ```
+
+### 15-minute lane stats
+
+Each sync also reads the timeline of every one of a player's newest 20 games
+that doesn't have stats yet (one extra request per game, done once) and saves
+its stats at 15 minutes:
+
+- **Gold diff:** the player's total gold minus their lane opponent's (the
+  enemy with the same role). Empty if no opponent was found.
+- **Damage dealt:** total damage to champions.
+- **Damage taken:** total damage taken from every source.
+
+Games that ended before 15 minutes have no stats. After each sync,
+`instance/stats_at_15.json` is rewritten with every followed account's newest
+20 games that have stats, ready to average.
 
 ## Riot account lookup
 

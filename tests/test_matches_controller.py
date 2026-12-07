@@ -1,10 +1,18 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 from app import create_app
-from tests.test_match_store import IDS, MATCH, PUUID, TIMELINE, fetch_fake_match
+from tests.test_match_store import (
+    IDS,
+    MATCH,
+    PUUID,
+    TIMELINE,
+    fetch_fake_match,
+    fetch_fake_timeline,
+)
 
 
 def make_config(directory: Path, api_key: str = "test-api-key"):
@@ -23,7 +31,8 @@ def make_config(directory: Path, api_key: str = "test-api-key"):
 class MatchesApiTests(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
-        self.client = create_app(make_config(Path(self._tmp.name))).test_client()
+        self.app = create_app(make_config(Path(self._tmp.name)))
+        self.client = self.app.test_client()
 
     def tearDown(self):
         self._tmp.cleanup()
@@ -35,12 +44,14 @@ class MatchesApiTests(unittest.TestCase):
         self.assertIsNone(response.json["synced_at"])
         self.assertEqual(response.json["matches"], [])
 
+    @patch(TIMELINE, side_effect=fetch_fake_timeline)
     @patch(MATCH, side_effect=fetch_fake_match)
     @patch(IDS, return_value=["NA1_2", "NA1_1"])
-    def test_sync_returns_history_and_record(self, _ids, _match):
+    def test_sync_returns_history_and_record(self, _ids, _match, _timeline):
         response = self.client.post(f"/api/matches/by-puuid/{PUUID}/sync")
 
         self.assertEqual(response.status_code, 200)
+        self.assertIsNone(response.json["sync"]["error"])
         self.assertEqual(response.json["sync"]["new"], 2)
         self.assertEqual(response.json["saved_count"], 2)
         self.assertEqual((response.json["wins"], response.json["losses"]), (2, 0))
@@ -48,6 +59,26 @@ class MatchesApiTests(unittest.TestCase):
 
         saved = self.client.get(f"/api/matches/by-puuid/{PUUID}").json
         self.assertEqual(saved["saved_count"], 2)
+
+    @patch(TIMELINE, side_effect=fetch_fake_timeline)
+    @patch(MATCH, side_effect=fetch_fake_match)
+    @patch(IDS, return_value=["NA1_1"])
+    def test_sync_writes_stats_for_followed_accounts(self, _ids, _match, _timeline):
+        accounts = self.app.extensions["account_store"]
+        for riot_id, puuid in (
+            ("Player One#NA1", PUUID),
+            ("Unfollowed#NA1", "puuid-x"),
+        ):
+            account = accounts.add(riot_id)
+            accounts.record_puuid(account.key, *riot_id.split("#"), puuid)
+        accounts.set_following("Unfollowed#NA1", False)
+
+        self.client.post(f"/api/matches/by-puuid/{PUUID}/sync")
+
+        stats_path = Path(self._tmp.name) / "matches" / "stats_at_15.json"
+        players = json.loads(stats_path.read_text(encoding="utf-8"))["players"]
+        self.assertEqual(list(players), ["Player One#NA1"])
+        self.assertEqual(players["Player One#NA1"][0]["gold_diff"], 750)
 
     @patch(TIMELINE)
     def test_timeline_for_player(self, mock_timeline):

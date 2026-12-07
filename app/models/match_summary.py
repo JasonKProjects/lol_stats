@@ -147,3 +147,88 @@ def player_frames(timeline: dict, puuid: str) -> list[TimelineFrame] | None:
             )
         )
     return frames
+
+
+# Minute mark for the lane stats logged after each sync.
+STATS_MINUTE = 15
+
+
+@dataclass
+class LaneStats:
+    """One player's totals at a minute mark, against their lane opponent."""
+
+    minute: int
+    opponent: str | None
+    gold: int
+    opponent_gold: int | None
+    gold_diff: int | None
+    damage_dealt: int
+    damage_taken: int
+
+
+def lane_stats(
+    match: dict, timeline: dict, puuid: str, minute: int = STATS_MINUTE
+) -> LaneStats | None:
+    """Gold diff, damage dealt to champions and damage taken at `minute`.
+
+    The lane opponent is the enemy with the same teamPosition. Damage taken
+    counts every source (champions, minions, monsters, towers). Returns None
+    if the player isn't in the match or the game ended before `minute`.
+    """
+    participants = (match.get("info") or {}).get("participants", [])
+
+    def frame_key(participant: dict) -> str:
+        # participantId is the key in timeline frames; it matches list order.
+        return str(
+            participant.get("participantId") or participants.index(participant) + 1
+        )
+
+    player = next((p for p in participants if p.get("puuid") == puuid), None)
+    if player is None:
+        return None
+    position = player.get("teamPosition")
+    opponent = next(
+        (
+            p
+            for p in participants
+            if position
+            and p.get("teamPosition") == position
+            and p.get("teamId") != player.get("teamId")
+        ),
+        None,
+    )
+
+    # Frames come once a minute (timestamp a few ms past each mark), plus a
+    # final frame when the game ends.
+    frame = next(
+        (
+            f
+            for f in (timeline.get("info") or {}).get("frames", [])
+            if f.get("timestamp", 0) >= minute * 60000
+        ),
+        None,
+    )
+    if frame is None:
+        return None
+    frames = frame.get("participantFrames", {})
+    stats = frames.get(frame_key(player))
+    if not stats:
+        return None
+    damage = stats.get("damageStats", {})
+    gold = stats.get("totalGold", 0)
+
+    opponent_stats = frames.get(frame_key(opponent)) if opponent else None
+    opponent_gold = opponent_stats.get("totalGold", 0) if opponent_stats else None
+    return LaneStats(
+        minute=minute,
+        opponent=(
+            champion_display_name(opponent.get("championName", ""))
+            if opponent
+            else None
+        ),
+        gold=gold,
+        opponent_gold=opponent_gold,
+        gold_diff=gold - opponent_gold if opponent_gold is not None else None,
+        damage_dealt=damage.get("totalDamageDoneToChampions", 0),
+        damage_taken=damage.get("totalDamageTaken", 0),
+    )

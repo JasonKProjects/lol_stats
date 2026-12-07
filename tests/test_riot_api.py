@@ -132,14 +132,19 @@ class MatchV5Tests(unittest.TestCase):
         )
 
         match_ids = get_match_ids(
-            "puuid-1", "test-api-key", "americas", count=20, start_time=1700000000
+            "puuid-1",
+            "test-api-key",
+            "americas",
+            count=20,
+            start_time=1700000000,
+            queue=420,
         )
 
         self.assertEqual(match_ids, ["NA1_2", "NA1_1"])
         self.assertEqual(
             mock_urlopen.call_args.args[0].full_url,
             "https://americas.api.riotgames.com/lol/match/v5/matches/by-puuid/"
-            "puuid-1/ids?start=0&count=20&startTime=1700000000",
+            "puuid-1/ids?start=0&count=20&startTime=1700000000&queue=420",
         )
 
     @patch("app.services.riot_api.urlopen")
@@ -148,7 +153,9 @@ class MatchV5Tests(unittest.TestCase):
 
         get_match_ids("puuid-1", "test-api-key", "americas")
 
-        self.assertNotIn("startTime", mock_urlopen.call_args.args[0].full_url)
+        url = mock_urlopen.call_args.args[0].full_url
+        self.assertNotIn("startTime", url)
+        self.assertNotIn("queue", url)
 
     @patch("app.services.riot_api.urlopen")
     def test_rejects_unsafe_ids_before_calling_riot(self, mock_urlopen):

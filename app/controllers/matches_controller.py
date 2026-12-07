@@ -32,16 +32,18 @@ def _check_puuid(puuid: str) -> str:
 
 def _history(puuid: str, **extra) -> dict:
     history = _store().history(puuid)
-    matches = history["matches"]
-    played = [match for match in matches if not match.get("remake")]
+    # Older games stay saved, but only the newest SYNC_COUNT are shown and
+    # counted in the record.
+    recent = history["matches"][:SYNC_COUNT]
+    played = [match for match in recent if not match.get("remake")]
     wins = sum(1 for match in played if match.get("win"))
     return {
         "puuid": puuid,
         "synced_at": history["synced_at"],
-        "saved_count": len(matches),
+        "saved_count": len(history["matches"]),
         "wins": wins,
         "losses": len(played) - wins,
-        "matches": matches[:SYNC_COUNT],
+        "matches": recent,
         **extra,
     }
 

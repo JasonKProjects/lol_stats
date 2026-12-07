@@ -62,8 +62,9 @@ The pages use this JSON API:
 
 ## Match history sync
 
-**Sync matches** on the Lookups page asks Match-V5 for up to 20 games per
-followed account, starting after the newest game already saved. The first
+**Sync matches** on the Lookups page asks Match-V5 for up to 20 Ranked
+Solo/Duo games (queue 420) per followed account, starting after the newest game
+already saved. Other queues, including Ranked Flex, are not fetched. The first
 sync gets the 20 most recent games; later syncs only get new ones. If a
 player has played more than 20 games since the last sync, the oldest of
 those are skipped and the page says so.

@@ -217,7 +217,7 @@ function accountSummary(history) {
   const parts = [];
   if (played) {
     const rate = Math.round((history.wins / played) * 100);
-    parts.push(`${history.wins}W ${history.losses}L (${rate}%) over ${history.saved_count} saved`);
+    parts.push(`${history.wins}W ${history.losses}L (${rate}%) over the last ${history.matches.length}`);
   } else {
     parts.push("No games saved");
   }
@@ -273,7 +273,6 @@ function matchRow(match, puuid) {
   row.append(
     cell(result, "result"),
     champion,
-    cell(match.queue),
     kda,
     cs,
     cell(match.damage_to_champions.toLocaleString()),
@@ -326,7 +325,7 @@ function renderAccountMatches(block, account, history, note) {
 
   const table = el("table", "data-table match-table");
   table.append(
-    headerRow(["Result", "Champion", "Queue", "K / D / A", "CS", "Damage", "Length", "Played", ""]),
+    headerRow(["Result", "Champion", "K / D / A", "CS", "Damage", "Length", "Played", ""]),
   );
   const body = el("tbody");
   for (const match of history.matches) body.append(matchRow(match, account.puuid));

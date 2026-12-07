@@ -2,7 +2,7 @@
 
 Everything lives in Flask's instance folder (Git-ignored):
 
-    match_history.json      per PUUID: last sync time and match summaries
+    match_history.json      per PUUID: last sync time and Solo/Duo summaries
     matches/<id>.json       full Match-V5 match details
     timelines/<id>.json     Match-V5 timelines, fetched only when viewed
 
@@ -18,6 +18,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from app.models import MatchSummary, player_frames
+from app.models.match_summary import QUEUE_NAMES, RANKED_SOLO_DUO
 from app.services.riot_api import (
     MATCH_ID_PATTERN,
     RiotAPIError,
@@ -26,9 +27,16 @@ from app.services.riot_api import (
     get_match_timeline,
 )
 
-# Games requested per sync. If a player has played more than this since the
-# last sync, the oldest of those games are skipped.
+# Ranked Solo/Duo games requested per sync. If a player has played more than
+# this since the last sync, the oldest of those games are skipped.
 SYNC_COUNT = 20
+
+
+def _is_solo_duo(match: dict) -> bool:
+    # Summaries saved before queue_id was stored only have the queue name.
+    if "queue_id" in match:
+        return match["queue_id"] == RANKED_SOLO_DUO
+    return match.get("queue") == QUEUE_NAMES[RANKED_SOLO_DUO]
 
 
 def _write_json(path: Path, data) -> None:
@@ -58,11 +66,12 @@ class MatchStore:
         return data if isinstance(data, dict) else {}
 
     def history(self, puuid: str) -> dict:
+        """Saved Ranked Solo/Duo games, newest first, and the last sync time."""
         with self._lock:
             entry = self._read_history().get(puuid) or {}
         return {
             "synced_at": entry.get("synced_at"),
-            "matches": entry.get("matches", []),
+            "matches": [m for m in entry.get("matches", []) if _is_solo_duo(m)],
         }
 
     def save_history(self, puuid: str, matches: list[dict], synced_at: int) -> None:
@@ -102,7 +111,7 @@ class MatchStore:
 
 
 def sync_matches(store: MatchStore, puuid: str, api_key: str, region: str) -> dict:
-    """Fetch up to SYNC_COUNT games played since the newest saved game.
+    """Fetch up to SYNC_COUNT Ranked Solo/Duo games since the newest saved one.
 
     The cursor is the newest saved game's creation time rather than the time
     of the last sync, so a game that was still in progress during a sync is
@@ -112,10 +121,19 @@ def sync_matches(store: MatchStore, puuid: str, api_key: str, region: str) -> di
     """
     saved = store.history(puuid)["matches"]
     saved_ids = {match["match_id"] for match in saved}
-    start_time = saved[0]["created_at"] // 1000 + 1 if saved else None
+    # With fewer than SYNC_COUNT saved, ask for the newest SYNC_COUNT outright
+    # (already-saved IDs are skipped) so the history fills up.
+    start_time = (
+        saved[0]["created_at"] // 1000 + 1 if len(saved) >= SYNC_COUNT else None
+    )
 
     match_ids = get_match_ids(
-        puuid, api_key, region, count=SYNC_COUNT, start_time=start_time
+        puuid,
+        api_key,
+        region,
+        count=SYNC_COUNT,
+        start_time=start_time,
+        queue=RANKED_SOLO_DUO,
     )
     new_ids = [match_id for match_id in match_ids if match_id not in saved_ids]
 
@@ -132,14 +150,17 @@ def sync_matches(store: MatchStore, puuid: str, api_key: str, region: str) -> di
             error_message = str(error)
             break
         summary = MatchSummary.from_match(match, puuid)
-        if summary is not None:
+        if summary is not None and summary.queue_id == RANKED_SOLO_DUO:
             added.append(asdict(summary))
 
     store.save_history(puuid, added + saved, int(time.time()))
     return {
         "new": len(added),
-        # A full page after a previous sync means older new games may exist.
-        "may_have_gap": bool(saved) and len(match_ids) == SYNC_COUNT,
+        # A full page that doesn't reach the newest saved game means older new
+        # games may exist between the two.
+        "may_have_gap": bool(saved)
+        and len(match_ids) == SYNC_COUNT
+        and saved[0]["match_id"] not in match_ids,
         "error": error_message,
     }
 

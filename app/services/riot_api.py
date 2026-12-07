@@ -140,10 +140,12 @@ def get_match_ids(
     region: str,
     count: int = 20,
     start_time: int | None = None,
+    queue: int | None = None,
 ) -> list[str]:
     """Match-V5: the player's most recent match IDs, newest first.
 
-    start_time (epoch seconds) limits the list to games played after it.
+    start_time (epoch seconds) limits the list to games played after it, and
+    queue (e.g. 420 for Ranked Solo/Duo) to games from that queue.
     """
     _check_region(region)
     if not PUUID_PATTERN.match(puuid):
@@ -151,6 +153,8 @@ def get_match_ids(
     params = {"start": 0, "count": count}
     if start_time is not None:
         params["startTime"] = start_time
+    if queue is not None:
+        params["queue"] = queue
     query = urlencode(params)
     url = (
         f"https://{region}.api.riotgames.com/lol/match/v5/matches/"

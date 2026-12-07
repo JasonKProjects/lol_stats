@@ -3,6 +3,8 @@
 import re
 from dataclasses import dataclass
 
+RANKED_SOLO_DUO = 420
+
 QUEUE_NAMES = {
     400: "Normal Draft",
     420: "Ranked Solo/Duo",
@@ -55,6 +57,7 @@ def queue_name(queue_id, game_mode: str) -> str:
 @dataclass
 class MatchSummary:
     match_id: str
+    queue_id: int | None
     queue: str
     champion: str
     position: str
@@ -83,6 +86,7 @@ class MatchSummary:
             return None
         return cls(
             match_id=match.get("metadata", {}).get("matchId", ""),
+            queue_id=info.get("queueId"),
             queue=queue_name(info.get("queueId"), info.get("gameMode", "")),
             champion=champion_display_name(player.get("championName", "")),
             position=(player.get("teamPosition") or "").title(),

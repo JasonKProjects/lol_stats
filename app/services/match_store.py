@@ -5,7 +5,8 @@ Everything lives in Flask's instance folder (Git-ignored):
     match_history.json      per PUUID: last sync time and Solo/Duo summaries
     matches/<id>.json       full Match-V5 match details
     timelines/<id>.json     Match-V5 timelines, saved only when viewed
-    stats_at_15.json        15-minute lane stats per player, newest 20 games
+    stats_at_15.json        per player, newest 20 games: 15-minute lane stats
+                            and end-of-game team totals
 
 Finished matches never change, so a match or timeline is fetched from Riot at
 most once.
@@ -15,11 +16,17 @@ import json
 import os
 import threading
 import time
-from dataclasses import asdict
+from dataclasses import asdict, fields
 from datetime import datetime
 from pathlib import Path
 
-from app.models import MatchSummary, lane_stats, player_frames
+from app.models import (
+    MatchSummary,
+    TeamTotals,
+    lane_stats,
+    player_frames,
+    team_totals,
+)
 from app.models.match_summary import QUEUE_NAMES, RANKED_SOLO_DUO, STATS_MINUTE
 from app.services.riot_api import (
     MATCH_ID_PATTERN,
@@ -36,6 +43,19 @@ SYNC_COUNT = 20
 # Summary field holding a game's lane stats at STATS_MINUTE. None means the
 # game ended before then; a missing field means they haven't been computed.
 STATS_KEY = f"stats_at_{STATS_MINUTE}"
+
+# Summary field holding end-of-game totals for the player's team and the enemy
+# team. Missing means they haven't been computed yet.
+TEAM_KEY = "team_totals"
+
+
+def _needs_team_totals(summary: dict) -> bool:
+    # Missing, or saved before a stat was added to TeamTotals.
+    if TEAM_KEY not in summary:
+        return True
+    totals = summary[TEAM_KEY]
+    wanted = {field.name for field in fields(TeamTotals)}
+    return totals is not None and set(totals.get("team", {})) != wanted
 
 
 def _is_solo_duo(match: dict) -> bool:
@@ -170,7 +190,7 @@ def sync_matches(store: MatchStore, puuid: str, api_key: str, region: str) -> di
 
     matches = sorted(added + saved, key=lambda m: m.get("created_at", 0), reverse=True)
     if error_message is None:
-        error_message = _add_lane_stats(
+        error_message = _add_game_stats(
             store, matches[:SYNC_COUNT], puuid, api_key, region
         )
 
@@ -186,24 +206,38 @@ def sync_matches(store: MatchStore, puuid: str, api_key: str, region: str) -> di
     }
 
 
-def _add_lane_stats(
+def _add_game_stats(
     store: MatchStore, matches: list[dict], puuid: str, api_key: str, region: str
 ) -> str | None:
-    """Fill in STATS_KEY on summaries that don't have it yet (one timeline
-    request each). Returns an error message if Riot fails partway."""
+    """Fill in TEAM_KEY and STATS_KEY on summaries that don't have them yet.
+
+    Team totals come from the saved match details (no request); lane stats
+    need one timeline request per game. Returns an error message if Riot fails
+    partway.
+    """
     for summary in matches:
-        if STATS_KEY in summary:
+        if not _needs_team_totals(summary) and STATS_KEY in summary:
             continue
+        match_id = summary["match_id"]
         try:
-            match = store.match(summary["match_id"], api_key, region)
-            timeline = store.timeline(summary["match_id"], api_key, region, save=False)
+            match = store.match(match_id, api_key, region)
+            if _needs_team_totals(summary):
+                totals = team_totals(match, puuid)
+                summary[TEAM_KEY] = (
+                    {"team": asdict(totals[0]), "enemy": asdict(totals[1])}
+                    if totals
+                    else None
+                )
+            if STATS_KEY not in summary:
+                timeline = store.timeline(match_id, api_key, region, save=False)
+                stats = lane_stats(match, timeline, puuid)
+                summary[STATS_KEY] = asdict(stats) if stats else None
         except RiotAPIError as error:
             if error.status_code == 404:
+                summary.setdefault(TEAM_KEY, None)
                 summary[STATS_KEY] = None
                 continue
             return str(error)
-        stats = lane_stats(match, timeline, puuid)
-        summary[STATS_KEY] = asdict(stats) if stats else None
     return None
 
 
@@ -214,34 +248,47 @@ def _result(summary: dict) -> str:
 
 
 def write_stats_file(store: MatchStore, players: list[tuple[str, str]]) -> Path:
-    """Write STATS_MINUTE lane stats for each player's newest SYNC_COUNT games.
+    """Write stats for each player's newest SYNC_COUNT games.
 
     players is a list of (riot_id, puuid). The file is rewritten in full, so
     it always matches the saved history:
 
         {"minute": 15, "players": {"name#tag": [game, ...]}}
 
-    Each game has match_id, played, champion, position, result, opponent,
-    gold, opponent_gold, gold_diff, damage_dealt and damage_taken, newest
-    first. Games that ended before STATS_MINUTE, or whose stats haven't been
-    computed yet, are left out. gold_diff is null if no lane opponent was found.
+    Each game, newest first, has match_id, played, duration_seconds,
+    champion, position and result; the player's lane stats at STATS_MINUTE
+    (opponent, gold, opponent_gold, gold_diff, damage_dealt, damage_taken);
+    "team" and "enemy" end-of-game totals (cs, gold, physical_damage, magic_damage,
+    true_damage, heal_and_shield); and "diff", team minus enemy for each of
+    those, so positive means the player's team had more. Games that ended before
+    STATS_MINUTE, or whose stats haven't been computed yet, are left out.
+    gold_diff is null if no lane opponent was found.
     """
     data = {"minute": STATS_MINUTE, "players": {}}
     for riot_id, puuid in players:
         games = []
         for summary in store.history(puuid)["matches"][:SYNC_COUNT]:
             stats = summary.get(STATS_KEY)
-            if not stats:
+            totals = summary.get(TEAM_KEY)
+            if not stats or not totals:
                 continue
             played = datetime.fromtimestamp(summary["created_at"] / 1000)
             games.append(
                 {
                     "match_id": summary["match_id"],
                     "played": played.isoformat(timespec="minutes"),
+                    "duration_seconds": summary.get("duration_seconds"),
                     "champion": summary.get("champion"),
                     "position": summary.get("position"),
                     "result": _result(summary),
                     **{k: v for k, v in stats.items() if k != "minute"},
+                    "team": totals["team"],
+                    "enemy": totals["enemy"],
+                    # Positive: the player's team had more.
+                    "diff": {
+                        stat: value - totals["enemy"].get(stat, 0)
+                        for stat, value in totals["team"].items()
+                    },
                 }
             )
         data["players"][riot_id] = games

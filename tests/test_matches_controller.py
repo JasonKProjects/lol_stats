@@ -89,6 +89,8 @@ class MatchesApiTests(unittest.TestCase):
         self.assertEqual(response.json["opponent"], "Ahri")
         self.assertEqual(response.json["frames"][15]["gold_diff"], 750)
         self.assertEqual(response.json["frames"][15]["cs_diff"], 15)
+        point = response.json["gold_graph"]["points"][15]
+        self.assertEqual(point, {"t": 900, "ally": 5750, "enemy": 5000, "diff": 750})
 
     def test_rejects_bad_ids(self):
         self.assertEqual(

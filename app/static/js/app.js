@@ -264,7 +264,8 @@ function timelineTable(data) {
       "p",
       "muted small timeline-caption",
       data.opponent
-        ? `Diff vs lane opponent ${data.opponent} (green: ahead). Own value beside it.`
+        ? `Diff vs lane opponent ${data.opponent} (green: ahead); team gold diff is ` +
+          "your team minus the enemy. Own value beside it."
         : "No lane opponent found, so only the player's own values are shown.",
     ),
   );
@@ -272,6 +273,10 @@ function timelineTable(data) {
   const labels = data.opponent
     ? ["Min", "Gold diff", "CS diff", "Level diff", "XP diff"]
     : ["Min", "Gold", "CS", "Level", "XP"];
+  const teamGold = new Map(
+    (data.gold_graph?.points || []).map((point) => [Math.round(point.t / 60), point]),
+  );
+  if (teamGold.size) labels.push("Team gold diff");
   table.append(headerRow(labels));
   const body = el("tbody");
   for (const frame of data.frames) {
@@ -283,10 +288,290 @@ function timelineTable(data) {
       diffCell(frame.level_diff, frame.level),
       diffCell(frame.xp_diff, frame.xp),
     );
+    if (teamGold.size) {
+      const point = teamGold.get(frame.minute);
+      row.append(point ? diffCell(point.diff, point.ally) : cell(""));
+    }
     body.append(row);
   }
   table.append(body);
   wrapper.append(table);
+  return wrapper;
+}
+
+/* ----- Team gold graph ----- */
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+// Letter glyphs for objectives on the event strip; kills are plain ticks.
+const OBJECTIVES = {
+  dragon: ["D", "Dragon"],
+  elder: ["E", "Elder Dragon"],
+  baron: ["B", "Baron"],
+  herald: ["H", "Rift Herald"],
+  grubs: ["G", "Voidgrubs"],
+  atakhan: ["A", "Atakhan"],
+  tower: ["T", "Tower"],
+  inhibitor: ["I", "Inhibitor"],
+};
+const SIDE_NAMES = { ally: "your team", enemy: "enemy" };
+
+function svg(tag, attributes = {}, text) {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function clock(seconds) {
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+// Axis label: +5k, −2.5k, 0.
+function goldTick(value) {
+  if (value === 0) return "0";
+  const k = Math.abs(value) / 1000;
+  return `${value > 0 ? "+" : "−"}${Number.isInteger(k) ? k : k.toFixed(1)}k`;
+}
+
+// A symmetric y range around zero, so the zero line sits in the middle and
+// the lean reads by position as well as colour.
+function goldScale(points) {
+  const biggest = Math.max(1000, ...points.map((point) => Math.abs(point.diff)));
+  const steps = [500, 1000, 2000, 2500, 5000, 10000, 20000];
+  const step = steps.find((size) => biggest / size <= 3) || 25000;
+  return { max: Math.ceil(biggest / step) * step, step };
+}
+
+let goldGraphCount = 0;
+
+function goldGraph(graph) {
+  const points = graph.points;
+  const wrapper = el("figure", "gold-graph");
+  if (points.length < 2) return wrapper;
+  goldGraphCount += 1;
+  const id = `gold-${goldGraphCount}`;
+
+  const head = el("figcaption", "gold-graph-head");
+  head.append(el("span", "gold-graph-title", "Team gold difference"));
+  const legend = el("span", "gold-legend");
+  for (const side of ["ally", "enemy"]) {
+    const item = el("span", "gold-legend-item");
+    item.append(
+      el("span", `gold-swatch gold-${side}`),
+      side === "ally" ? "Your team ahead" : "Enemy ahead",
+    );
+    legend.append(item);
+  }
+  head.append(legend);
+  wrapper.append(head);
+
+  const W = 640;
+  const L = 52;
+  const R = 14;
+  const top = 10;
+  const bottom = top + 150;
+  const rows = { ally: bottom + 40, enemy: bottom + 60 };
+  const H = rows.enemy + 14;
+  const end = points[points.length - 1].t || 1;
+  const { max, step } = goldScale(points);
+  const x = (t) => L + (t / end) * (W - L - R);
+  const y = (diff) => top + ((max - diff) / (2 * max)) * (bottom - top);
+  const zero = y(0);
+
+  const chart = svg("svg", {
+    viewBox: `0 0 ${W} ${H}`,
+    class: "gold-graph-svg",
+    role: "img",
+    tabindex: "0",
+    "aria-label":
+      "Team gold difference by minute. Use the arrow keys to step through minutes; " +
+      "the table below lists every minute.",
+  });
+
+  // Recessive grid and y labels.
+  for (let value = -max; value <= max; value += step) {
+    chart.append(
+      svg("line", {
+        x1: L,
+        x2: W - R,
+        y1: y(value),
+        y2: y(value),
+        class: value === 0 ? "gold-zero" : "gold-grid",
+      }),
+      svg(
+        "text",
+        { x: L - 8, y: y(value) + 4, class: "gold-axis", "text-anchor": "end" },
+        goldTick(value),
+      ),
+    );
+  }
+  const minuteStep = end > 40 * 60 ? 10 : 5;
+  for (let minute = 0; minute * 60 <= end - 90; minute += minuteStep) {
+    chart.append(
+      svg(
+        "text",
+        { x: x(minute * 60), y: bottom + 16, class: "gold-axis", "text-anchor": "middle" },
+        String(minute),
+      ),
+    );
+  }
+  chart.append(
+    svg(
+      "text",
+      { x: W - R, y: bottom + 16, class: "gold-axis", "text-anchor": "end" },
+      `${clock(end)} min`,
+    ),
+  );
+
+  // The same area and line, clipped above zero (ally colour) and below zero
+  // (enemy colour).
+  const defs = svg("defs");
+  const up = svg("clipPath", { id: `${id}-up` });
+  up.append(svg("rect", { x: 0, y: 0, width: W, height: zero }));
+  const down = svg("clipPath", { id: `${id}-down` });
+  down.append(svg("rect", { x: 0, y: zero, width: W, height: H - zero }));
+  defs.append(up, down);
+  chart.append(defs);
+  const line = points
+    .map((point, i) => `${i ? "L" : "M"}${x(point.t).toFixed(1)},${y(point.diff).toFixed(1)}`)
+    .join("");
+  const area = `${line}L${x(end).toFixed(1)},${zero}L${x(0)},${zero}Z`;
+  for (const [side, clip] of [
+    ["ally", "up"],
+    ["enemy", "down"],
+  ]) {
+    const group = svg("g", { "clip-path": `url(#${id}-${clip})` });
+    group.append(
+      svg("path", { d: area, class: `gold-area gold-${side}` }),
+      svg("path", { d: line, class: `gold-line gold-${side}` }),
+    );
+    chart.append(group);
+  }
+
+  // Event strip: one row per team, kills as ticks, objectives as letters.
+  for (const side of ["ally", "enemy"]) {
+    chart.append(
+      svg(
+        "text",
+        { x: L - 8, y: rows[side] + 4, class: "gold-axis", "text-anchor": "end" },
+        side === "ally" ? "You" : "Enemy",
+      ),
+    );
+  }
+  for (const event of graph.events.filter((item) => item.kind === "kill")) {
+    const cx = x(event.t);
+    const row = rows[event.side];
+    chart.append(
+      svg("line", { x1: cx, x2: cx, y1: row - 5, y2: row + 5, class: `gold-kill gold-${event.side}` }),
+    );
+  }
+  for (const event of graph.events.filter((item) => OBJECTIVES[item.kind])) {
+    const cx = x(event.t);
+    const row = rows[event.side];
+    const glyph = svg("g", { class: `gold-objective gold-${event.side}` });
+    glyph.append(
+      svg("circle", { cx, cy: row, r: 7 }),
+      svg("text", { x: cx, y: row + 3.5, "text-anchor": "middle" }, OBJECTIVES[event.kind][0]),
+    );
+    chart.append(glyph);
+  }
+
+  // Crosshair and tooltip, snapped to the nearest minute.
+  const crosshair = svg("line", {
+    y1: top,
+    y2: rows.enemy + 8,
+    class: "gold-crosshair",
+    visibility: "hidden",
+  });
+  const dot = svg("circle", { r: 4.5, class: "gold-dot", visibility: "hidden" });
+  const hit = svg("rect", { x: L, y: 0, width: W - L - R, height: H, class: "gold-hit" });
+  chart.append(crosshair, dot, hit);
+
+  const frame = el("div", "gold-graph-frame");
+  const tip = el("div", "gold-tip");
+  tip.hidden = true;
+  frame.append(chart, tip);
+  wrapper.append(frame);
+
+  const glyphKey = Object.values(OBJECTIVES)
+    .map(([letter, name]) => `${letter} ${name}`)
+    .join(" · ");
+  wrapper.append(
+    el(
+      "p",
+      "muted small gold-key",
+      `Ticks are kills. ${glyphKey}. Hover, or focus and use the arrow keys, for each minute.`,
+    ),
+  );
+
+  let current = -1;
+  function show(index) {
+    current = Math.max(0, Math.min(points.length - 1, index));
+    const point = points[current];
+    const px = x(point.t);
+    for (const node of [crosshair, dot]) node.setAttribute("visibility", "visible");
+    crosshair.setAttribute("x1", px);
+    crosshair.setAttribute("x2", px);
+    dot.setAttribute("cx", px);
+    dot.setAttribute("cy", y(point.diff));
+    dot.setAttribute("class", `gold-dot gold-${point.diff >= 0 ? "ally" : "enemy"}`);
+
+    const last = current === points.length - 1;
+    tip.replaceChildren(
+      el("div", "gold-tip-time", last ? `End of game · ${clock(point.t)}` : `Minute ${Math.round(point.t / 60)}`),
+    );
+    const value = el("div", "gold-tip-value", point.diff === 0 ? "Even" : `${signed(point.diff)} gold`);
+    if (point.diff) {
+      value.append(el("span", "muted", point.diff > 0 ? " your team ahead" : " enemy ahead"));
+    }
+    tip.append(
+      value,
+      el("div", "muted", `You ${point.ally.toLocaleString()} · Enemy ${point.enemy.toLocaleString()}`),
+    );
+
+    // What happened in the minute leading up to this point.
+    const since = current ? points[current - 1].t : -1;
+    const happened = graph.events.filter((event) => event.t > since && event.t <= point.t);
+    if (happened.length) {
+      const list = el("ul", "gold-tip-events");
+      for (const event of happened.slice(0, 6)) {
+        const row = el("li");
+        row.append(el("span", `gold-tip-key gold-${event.side}`), `${clock(event.t)} ${event.label}`);
+        if (event.kind !== "kill") row.append(el("span", "muted", ` (${SIDE_NAMES[event.side]})`));
+        list.append(row);
+      }
+      if (happened.length > 6) list.append(el("li", "muted", `and ${happened.length - 6} more`));
+      tip.append(list);
+    }
+    tip.hidden = false;
+    // Keep the tooltip inside the chart: past the middle it opens to the left.
+    const share = px / W;
+    tip.style.left = share < 0.55 ? `calc(${(share * 100).toFixed(2)}% + 12px)` : "";
+    tip.style.right = share < 0.55 ? "" : `calc(${((1 - share) * 100).toFixed(2)}% + 12px)`;
+  }
+  function hide() {
+    for (const node of [crosshair, dot]) node.setAttribute("visibility", "hidden");
+    tip.hidden = true;
+  }
+  function nearest(event) {
+    const box = chart.getBoundingClientRect();
+    const t = ((((event.clientX - box.left) / box.width) * W - L) / (W - L - R)) * end;
+    let best = 0;
+    for (const [i, point] of points.entries()) {
+      if (Math.abs(point.t - t) < Math.abs(points[best].t - t)) best = i;
+    }
+    return best;
+  }
+  hit.addEventListener("pointermove", (event) => show(nearest(event)));
+  hit.addEventListener("pointerleave", hide);
+  chart.addEventListener("focus", () => show(current < 0 ? points.length - 1 : current));
+  chart.addEventListener("blur", hide);
+  chart.addEventListener("keydown", (event) => {
+    const moves = { ArrowRight: current + 1, ArrowLeft: current - 1, Home: 0, End: points.length - 1 };
+    if (!(event.key in moves)) return;
+    event.preventDefault();
+    show(moves[event.key]);
+  });
   return wrapper;
 }
 
@@ -382,6 +667,7 @@ function matchRow(match, puuid) {
       const scroll = el("div", "timeline-scroll");
       scroll.append(timelineTable(data));
       holder.replaceChildren(scroll);
+      if (data.gold_graph) holder.prepend(goldGraph(data.gold_graph));
     } catch (error) {
       const text = STATIC ? "Timeline not included in this snapshot." : error.message;
       holder.replaceChildren(el("span", STATIC ? "muted" : "form-message error", text));

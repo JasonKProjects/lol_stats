@@ -28,6 +28,7 @@ from app.models import (
     team_totals,
 )
 from app.models.game_tags import TAGS_VERSION, player_tags
+from app.models.gold_graph import gold_graph, team_gold
 from app.models.match_summary import QUEUE_NAMES, RANKED_SOLO_DUO, STATS_MINUTE
 from app.services.riot_api import (
     MATCH_ID_PATTERN,
@@ -54,10 +55,12 @@ TEAM_KEY = "team_totals"
 # player (see app.models.game_tags). Recomputed when TAGS_VERSION changes.
 TAGS_KEY = "game_tags"
 
-# Per-match lane timeline tables ({puuid: {"opponent", "frames"}}), a few KB
-# each, so the Lookups Timeline button and the Netlify snapshot don't need
-# the 1.4 MB raw timeline.
+# Per-match timeline tables, about 10 KB each, so the Lookups Timeline view
+# and the Netlify snapshot don't need the 1.4 MB raw timeline:
+# {"version", "players": {puuid: {"team", "opponent", "frames"}},
+#  "gold": team_gold()}. Files from an older version are rebuilt.
 LANE_DIR = "lane_timelines"
+LANE_VERSION = 2
 
 
 def _needs_tags(summary: dict) -> bool:
@@ -169,7 +172,9 @@ class MatchStore:
             data = json.loads(path.read_text(encoding="utf-8"))
         except OSError, ValueError:
             return None
-        return data if isinstance(data, dict) else None
+        if not isinstance(data, dict) or data.get("version") != LANE_VERSION:
+            return None
+        return data
 
     def save_lane_timelines(self, match_id: str, match: dict, timeline: dict) -> dict:
         data = _lane_timelines(match, timeline)
@@ -179,7 +184,7 @@ class MatchStore:
     def lane_timelines(
         self, match_id: str, api_key: str, region: str, fetch: bool = True
     ) -> dict | None:
-        """Every player's lane timeline table for a match. Built from a saved
+        """The match's timeline tables (see LANE_DIR). Built from a saved
         raw timeline when there is one, otherwise from Riot (unless fetch is
         False, which returns None instead)."""
         saved = self.saved_lane_timelines(match_id)
@@ -193,17 +198,35 @@ class MatchStore:
 
 
 def _lane_timelines(match: dict, timeline: dict) -> dict:
-    tables = {}
+    players = {}
     for participant in match.get("info", {}).get("participants", []):
         puuid = participant.get("puuid")
         result = lane_frames(match, timeline, puuid) if puuid else None
         if result is not None:
             opponent, frames = result
-            tables[puuid] = {
+            players[puuid] = {
+                "team": participant.get("teamId"),
                 "opponent": opponent,
                 "frames": [asdict(frame) for frame in frames],
             }
-    return tables
+    return {
+        "version": LANE_VERSION,
+        "players": players,
+        "gold": team_gold(match, timeline),
+    }
+
+
+def player_timeline(tables: dict | None, puuid: str) -> dict | None:
+    """One player's view of a match's timeline tables: {"opponent", "frames",
+    "gold_graph"}, or None if they aren't in it."""
+    player = ((tables or {}).get("players") or {}).get(puuid)
+    if player is None:
+        return None
+    return {
+        "opponent": player["opponent"],
+        "frames": player["frames"],
+        "gold_graph": gold_graph(tables["gold"], player["team"]),
+    }
 
 
 def sync_matches(store: MatchStore, puuid: str, api_key: str, region: str) -> dict:
@@ -386,11 +409,12 @@ def write_stats_file(store: MatchStore, players: list[tuple[str, str]]) -> Path:
 def timeline_frames(
     store: MatchStore, match_id: str, puuid: str, api_key: str, region: str
 ) -> dict:
-    """{"opponent": lane opponent's champion or None, "frames": [...]}.
+    """{"opponent": lane opponent's champion or None, "frames": [...],
+    "gold_graph": {"points", "events"}} from the player's side.
 
     Match details give each player's role, which finds the lane opponent.
     """
-    entry = store.lane_timelines(match_id, api_key, region).get(puuid)
+    entry = player_timeline(store.lane_timelines(match_id, api_key, region), puuid)
     if entry is None:
         raise RiotAPIError(404, "That player is not in this match.")
     return entry

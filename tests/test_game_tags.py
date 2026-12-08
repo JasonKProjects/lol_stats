@@ -96,7 +96,8 @@ class GameTagsTests(unittest.TestCase):
 
     def test_hard_carry_cutoffs(self):
         # Winning-team impacts from a real 9/1/4 top-lane game that should
-        # count: the MVP at 1.30 while the other four average about 0.90.
+        # count: the MVP at 1.2998 (shown as 1.30) while the other four
+        # average about 0.90.
         def ratings(mvp_impact):
             impacts = [mvp_impact, 0.96, 0.94, 0.87, 0.84]
             return [
@@ -107,7 +108,7 @@ class GameTagsTests(unittest.TestCase):
                 for i, role in enumerate(ROLES)
             ]
 
-        for mvp_impact, expected in ((1.30, "p0"), (1.29, None)):
+        for mvp_impact, expected in ((1.2998, "p0"), (1.294, None)):
             with self.subTest(mvp_impact=mvp_impact):
                 with patch(
                     "app.models.game_tags.rate_game", return_value=ratings(mvp_impact)

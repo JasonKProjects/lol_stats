@@ -15,7 +15,8 @@ Tags, only for games of at least 15 minutes and only on the winning team:
 
 - MVP: the highest impact on the winning team.
 - Hard carry: the MVP, with impact of at least HARD_CARRY_MIN_IMPACT while
-  the other four average HARD_CARRY_REST_MAX or less.
+  the other four average HARD_CARRY_REST_MAX or less. Both are compared at
+  two decimals, as shown on the page, so an impact shown as 1.30 counts.
 - Leppy: on the winning team but far below what's normal for their role on
   a win, on both impact and lane score (LEPPY_IMPACT_SDS and LEPPY_LANE_SDS
   standard deviations below the role's average): the team won without them.
@@ -33,13 +34,13 @@ from statistics import mean
 from app.models.match_summary import champion_display_name
 
 # Bump when the scoring or thresholds change, so saved tags are recomputed.
-TAGS_VERSION = 2
+TAGS_VERSION = 4
 
 MIN_GAME_SECONDS = 15 * 60
 ROLES = ("TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY")
 
-HARD_CARRY_MIN_IMPACT = 1.35
-HARD_CARRY_REST_MAX = 0.9
+HARD_CARRY_MIN_IMPACT = 1.3
+HARD_CARRY_REST_MAX = 0.92
 LEPPY_IMPACT_SDS = 1.75
 LEPPY_LANE_SDS = 1.25
 
@@ -266,9 +267,9 @@ def game_tags(match: dict) -> dict:
     mvp, rest = winners[0], winners[1:]
     hard_carry = (
         mvp
-        if mvp.impact >= HARD_CARRY_MIN_IMPACT
+        if round(mvp.impact, 2) >= HARD_CARRY_MIN_IMPACT
         and rest
-        and mean(r.impact for r in rest) <= HARD_CARRY_REST_MAX
+        and round(mean(r.impact for r in rest), 2) <= HARD_CARRY_REST_MAX
         else None
     )
     leppy = [r for r in rest if _is_leppy(r)]

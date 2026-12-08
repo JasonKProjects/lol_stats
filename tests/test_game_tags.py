@@ -1,6 +1,7 @@
 import unittest
+from unittest.mock import patch
 
-from app.models.game_tags import TAGS_VERSION, game_tags, player_tags
+from app.models.game_tags import TAGS_VERSION, PlayerRating, game_tags, player_tags
 
 ROLES = ("TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY")
 
@@ -92,6 +93,29 @@ class GameTagsTests(unittest.TestCase):
 
         self.assertEqual(tags["mvp"].puuid, "middle-100")
         self.assertIsNone(tags["hard_carry"])
+
+    def test_hard_carry_cutoffs(self):
+        # Winning-team impacts from a real 9/1/4 top-lane game that should
+        # count: the MVP at 1.2998 (shown as 1.30) while the other four
+        # average about 0.90.
+        def ratings(mvp_impact):
+            impacts = [mvp_impact, 0.96, 0.94, 0.87, 0.84]
+            return [
+                PlayerRating(f"p{i}", f"P{i}#NA1", "Ahri", role.title(), True, value, 0)
+                for i, (role, value) in enumerate(zip(ROLES, impacts, strict=True))
+            ] + [
+                PlayerRating(f"e{i}", f"E{i}#NA1", "Ahri", role.title(), False, 1.0, 0)
+                for i, role in enumerate(ROLES)
+            ]
+
+        for mvp_impact, expected in ((1.2998, "p0"), (1.294, None)):
+            with self.subTest(mvp_impact=mvp_impact):
+                with patch(
+                    "app.models.game_tags.rate_game", return_value=ratings(mvp_impact)
+                ):
+                    tags = game_tags({})
+                hard_carry = tags["hard_carry"]
+                self.assertEqual(hard_carry and hard_carry.puuid, expected)
 
     def test_leppy_on_a_win_after_losing_lane_badly(self):
         tags = game_tags(game(overrides={("TOP", 100): FED_BY_TEAM}))

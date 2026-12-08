@@ -9,3 +9,6 @@ __pycache__/
 .coverage
 htmlcov/
 instance/
+
+# Netlify snapshot (export_site.py): friends' game data, never commit
+netlify_site/

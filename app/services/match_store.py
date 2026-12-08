@@ -54,6 +54,11 @@ TEAM_KEY = "team_totals"
 # player (see app.models.game_tags). Recomputed when TAGS_VERSION changes.
 TAGS_KEY = "game_tags"
 
+# Per-match lane timeline tables ({puuid: {"opponent", "frames"}}), a few KB
+# each, so the Lookups Timeline button and the Netlify snapshot don't need
+# the 1.4 MB raw timeline.
+LANE_DIR = "lane_timelines"
+
 
 def _needs_tags(summary: dict) -> bool:
     return (summary.get(TAGS_KEY) or {}).get("version") != TAGS_VERSION
@@ -154,6 +159,52 @@ class MatchStore:
             save=save,
         )
 
+    # ----- compact lane timelines -----
+
+    def saved_lane_timelines(self, match_id: str) -> dict | None:
+        path = self._raw_path(LANE_DIR, match_id)
+        if not path.exists():
+            return None
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except OSError, ValueError:
+            return None
+        return data if isinstance(data, dict) else None
+
+    def save_lane_timelines(self, match_id: str, match: dict, timeline: dict) -> dict:
+        data = _lane_timelines(match, timeline)
+        _write_json(self._raw_path(LANE_DIR, match_id), data)
+        return data
+
+    def lane_timelines(
+        self, match_id: str, api_key: str, region: str, fetch: bool = True
+    ) -> dict | None:
+        """Every player's lane timeline table for a match. Built from a saved
+        raw timeline when there is one, otherwise from Riot (unless fetch is
+        False, which returns None instead)."""
+        saved = self.saved_lane_timelines(match_id)
+        if saved is not None:
+            return saved
+        if not fetch and not self._raw_path("timelines", match_id).exists():
+            return None
+        match = self.match(match_id, api_key, region)
+        timeline = self.timeline(match_id, api_key, region, save=False)
+        return self.save_lane_timelines(match_id, match, timeline)
+
+
+def _lane_timelines(match: dict, timeline: dict) -> dict:
+    tables = {}
+    for participant in match.get("info", {}).get("participants", []):
+        puuid = participant.get("puuid")
+        result = lane_frames(match, timeline, puuid) if puuid else None
+        if result is not None:
+            opponent, frames = result
+            tables[puuid] = {
+                "opponent": opponent,
+                "frames": [asdict(frame) for frame in frames],
+            }
+    return tables
+
 
 def sync_matches(store: MatchStore, puuid: str, api_key: str, region: str) -> dict:
     """Fetch up to SYNC_COUNT Ranked Solo/Duo games since the newest saved one.
@@ -244,6 +295,7 @@ def _add_game_stats(
                 )
             if STATS_KEY not in summary:
                 timeline = store.timeline(match_id, api_key, region, save=False)
+                store.save_lane_timelines(match_id, match, timeline)
                 stats = lane_stats(match, timeline, puuid)
                 summary[STATS_KEY] = asdict(stats) if stats else None
             if _needs_tags(summary):
@@ -338,9 +390,7 @@ def timeline_frames(
 
     Match details give each player's role, which finds the lane opponent.
     """
-    match = store.match(match_id, api_key, region)
-    result = lane_frames(match, store.timeline(match_id, api_key, region), puuid)
-    if result is None:
+    entry = store.lane_timelines(match_id, api_key, region).get(puuid)
+    if entry is None:
         raise RiotAPIError(404, "That player is not in this match.")
-    opponent, frames = result
-    return {"opponent": opponent, "frames": [asdict(frame) for frame in frames]}
+    return entry

@@ -35,3 +35,6 @@ class Config:
     RIOT_REGION = os.getenv("RIOT_REGION", "americas")
     DEBUG = os.getenv("FLASK_DEBUG", "0").lower() in {"1", "true", "yes"}
     TRACKED_ACCOUNTS = _load_tracked_accounts()
+    # True only while export_site.py renders the read-only Netlify snapshot.
+    STATIC_SITE = False
+    SNAPSHOT_TIME = None

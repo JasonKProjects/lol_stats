@@ -3,6 +3,10 @@
 
 const API = "/api/tracked-accounts";
 
+// The read-only Netlify snapshot (export_site.py) has no server: data comes
+// from JSON files beside the pages, and players are keyed by opaque ids.
+const STATIC = document.body.dataset.static === "true";
+
 function api(path = "", options = {}) {
   return request(API + path, options);
 }
@@ -196,7 +200,15 @@ function formatDuration(totalSeconds) {
 }
 
 function matchesUrl(puuid, suffix = "") {
+  if (STATIC) return `/data/matches/${encodeURIComponent(puuid)}.json`;
   return `/api/matches/by-puuid/${encodeURIComponent(puuid)}${suffix}`;
+}
+
+function timelineUrl(matchId, puuid) {
+  if (STATIC) {
+    return `/data/timelines/${encodeURIComponent(matchId)}_${encodeURIComponent(puuid)}.json`;
+  }
+  return `/api/matches/${encodeURIComponent(matchId)}/timeline?puuid=${encodeURIComponent(puuid)}`;
 }
 
 function cell(text, className) {
@@ -366,15 +378,13 @@ function matchRow(match, puuid) {
     row.after(detail);
     timelineButton.setAttribute("aria-expanded", "true");
     try {
-      const data = await request(
-        `/api/matches/${encodeURIComponent(match.match_id)}/timeline` +
-          `?puuid=${encodeURIComponent(puuid)}`,
-      );
+      const data = await request(timelineUrl(match.match_id, puuid));
       const scroll = el("div", "timeline-scroll");
       scroll.append(timelineTable(data));
       holder.replaceChildren(scroll);
     } catch (error) {
-      holder.replaceChildren(el("span", "form-message error", error.message));
+      const text = STATIC ? "Timeline not included in this snapshot." : error.message;
+      holder.replaceChildren(el("span", STATIC ? "muted" : "form-message error", text));
     }
   });
 
@@ -388,7 +398,8 @@ function renderAccountMatches(block, account, history, note) {
   if (note) block.append(note);
 
   if (history.matches.length === 0) {
-    const empty = history.synced_at ? "No games found." : "Press Sync matches to fetch games.";
+    const empty =
+      history.synced_at || STATIC ? "No games found." : "Press Sync matches to fetch games.";
     block.append(el("p", "muted", empty));
     return;
   }
@@ -458,7 +469,7 @@ function initMatchHistory() {
   const statusList = document.getElementById("sync-status");
   const syncButton = document.getElementById("sync-matches");
   const message = document.getElementById("sync-message");
-  if (!container || !syncButton) return () => {};
+  if (!container) return () => {};
 
   let accounts = [];
   // Per PUUID: { block, statusText, statusBadge } for updating after a sync.
@@ -466,6 +477,7 @@ function initMatchHistory() {
 
   function setStatus(account, history, badgeText, badgeKind) {
     const view = views.get(account.puuid);
+    if (!view.statusText) return;
     if (history) view.statusText.textContent = syncStatusText(history);
     view.statusBadge.textContent = badgeText || "";
     view.statusBadge.className = `badge ${badgeKind || ""}`;
@@ -474,17 +486,17 @@ function initMatchHistory() {
 
   function show(state) {
     setBusy(container, false);
-    setBusy(statusList, false);
+    if (statusList) setBusy(statusList, false);
     accounts = state.puuids_ready
       ? state.accounts.filter((account) => account.following && account.puuid)
       : [];
     container.replaceChildren();
-    statusList.replaceChildren();
+    if (statusList) statusList.replaceChildren();
     views.clear();
     if (accounts.length === 0) {
-      const text = "Gather PUUIDs for every followed account first.";
+      const text = STATIC ? "No players in this snapshot." : "Gather PUUIDs for every followed account first.";
       container.append(el("p", "muted", text));
-      statusList.append(el("li", "muted", text));
+      if (statusList) statusList.append(el("li", "muted", text));
       return;
     }
 
@@ -515,14 +527,18 @@ function initMatchHistory() {
       block.setAttribute("aria-labelledby", tab.id);
       container.append(block);
 
-      const row = el("li");
-      const statusText = el("span", "muted small", "Loading…");
-      const statusBadge = el("span", "badge");
-      statusBadge.hidden = true;
-      const details = el("span", "sync-status-details");
-      details.append(statusText, statusBadge);
-      row.append(riotIdNode(account), details);
-      statusList.append(row);
+      let statusText = null;
+      let statusBadge = null;
+      if (statusList) {
+        const row = el("li");
+        statusText = el("span", "muted small", "Loading…");
+        statusBadge = el("span", "badge");
+        statusBadge.hidden = true;
+        const details = el("span", "sync-status-details");
+        details.append(statusText, statusBadge);
+        row.append(riotIdNode(account), details);
+        statusList.append(row);
+      }
 
       views.set(account.puuid, { block, statusText, statusBadge });
       request(matchesUrl(account.puuid))
@@ -542,7 +558,7 @@ function initMatchHistory() {
     });
   }
 
-  syncButton.addEventListener("click", async () => {
+  syncButton?.addEventListener("click", async () => {
     syncButton.disabled = true;
     let added = 0;
     let gaps = 0;
@@ -675,5 +691,23 @@ function initLookups() {
     });
 }
 
-initTrackedAccounts();
-initLookups();
+// Snapshot Lookups page: Match History only, from data/accounts.json.
+function initSnapshotLookups() {
+  if (!STATIC) return;
+  const container = document.getElementById("match-history");
+  if (!container) return;
+  const showMatches = initMatchHistory();
+  request("/data/accounts.json")
+    .then((accounts) => showMatches({ accounts, puuids_ready: true }))
+    .catch(() => {
+      setBusy(container, false);
+      container.replaceChildren(el("p", "muted", "Could not load the player list."));
+    });
+}
+
+if (STATIC) {
+  initSnapshotLookups();
+} else {
+  initTrackedAccounts();
+  initLookups();
+}

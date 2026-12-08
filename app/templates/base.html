@@ -7,7 +7,7 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}">
     <script src="{{ url_for('static', filename='js/app.js') }}" defer></script>
   </head>
-  <body>
+  <body{% if static_site %} data-static="true"{% endif %}>
     <header class="topbar">
       <div class="topbar-inner">
         <a class="brand" href="{{ url_for('main.index') }}">
@@ -20,7 +20,7 @@
             ("about", "main.about", "About"),
             ("tracked", "main.tracked_accounts", "Tracked Accounts"),
             ("lookups", "main.lookups", "Lookups"),
-          ] %}
+          ] if not (static_site and page == "tracked") %}
             <a href="{{ url_for(endpoint) }}"
                {% if active_page == page %}class="active" aria-current="page"{% endif %}>{{ label }}</a>
           {% endfor %}
@@ -34,6 +34,7 @@
 
     <footer class="footer">
       {{ site_name }} · by {{ author }} · Not endorsed by Riot Games.
+      {% if static_site and snapshot_time %}<br>Stats updated {{ snapshot_time }}.{% endif %}
     </footer>
   </body>
 </html>

@@ -27,6 +27,7 @@ from app.models import (
     lane_stats,
     team_totals,
 )
+from app.models.game_tags import TAGS_VERSION, player_tags
 from app.models.match_summary import QUEUE_NAMES, RANKED_SOLO_DUO, STATS_MINUTE
 from app.services.riot_api import (
     MATCH_ID_PATTERN,
@@ -47,6 +48,15 @@ STATS_KEY = f"stats_at_{STATS_MINUTE}"
 # Summary field holding end-of-game totals for the player's team and the enemy
 # team. Missing means they haven't been computed yet.
 TEAM_KEY = "team_totals"
+
+
+# Summary field holding the game's MVP, hard carry and leppy tags for the
+# player (see app.models.game_tags). Recomputed when TAGS_VERSION changes.
+TAGS_KEY = "game_tags"
+
+
+def _needs_tags(summary: dict) -> bool:
+    return (summary.get(TAGS_KEY) or {}).get("version") != TAGS_VERSION
 
 
 def _needs_team_totals(summary: dict) -> bool:
@@ -209,14 +219,18 @@ def sync_matches(store: MatchStore, puuid: str, api_key: str, region: str) -> di
 def _add_game_stats(
     store: MatchStore, matches: list[dict], puuid: str, api_key: str, region: str
 ) -> str | None:
-    """Fill in TEAM_KEY and STATS_KEY on summaries that don't have them yet.
+    """Fill in TEAM_KEY, TAGS_KEY and STATS_KEY on summaries that need them.
 
-    Team totals come from the saved match details (no request); lane stats
-    need one timeline request per game. Returns an error message if Riot fails
-    partway.
+    Team totals and tags come from the saved match details (no request); lane
+    stats need one timeline request per game. Returns an error message if Riot
+    fails partway.
     """
     for summary in matches:
-        if not _needs_team_totals(summary) and STATS_KEY in summary:
+        if (
+            not _needs_team_totals(summary)
+            and not _needs_tags(summary)
+            and STATS_KEY in summary
+        ):
             continue
         match_id = summary["match_id"]
         try:
@@ -232,6 +246,11 @@ def _add_game_stats(
                 timeline = store.timeline(match_id, api_key, region, save=False)
                 stats = lane_stats(match, timeline, puuid)
                 summary[STATS_KEY] = asdict(stats) if stats else None
+            if _needs_tags(summary):
+                # After the lane stats: the 15-minute gold diff feeds the
+                # early-game Leppy check.
+                lane = summary.get(STATS_KEY) or {}
+                summary[TAGS_KEY] = player_tags(match, puuid, lane.get("gold_diff"))
         except RiotAPIError as error:
             if error.status_code == 404:
                 summary.setdefault(TEAM_KEY, None)
@@ -247,6 +266,17 @@ def _result(summary: dict) -> str:
     return "Win" if summary.get("win") else "Loss"
 
 
+def _tag_fields(summary: dict) -> dict:
+    tags = summary.get(TAGS_KEY) or {}
+    return {
+        "tags": tags.get("tags", []),
+        "leppy_reason": tags.get("leppy_reason"),
+        "mvp": tags.get("mvp"),
+        "impact": tags.get("impact"),
+        "lane_score": tags.get("lane_score"),
+    }
+
+
 def write_stats_file(store: MatchStore, players: list[tuple[str, str]]) -> Path:
     """Write stats for each player's newest SYNC_COUNT games.
 
@@ -260,7 +290,11 @@ def write_stats_file(store: MatchStore, players: list[tuple[str, str]]) -> Path:
     (opponent, gold, opponent_gold, gold_diff, damage_dealt, damage_taken);
     "team" and "enemy" end-of-game totals (cs, gold, physical_damage, magic_damage,
     true_damage, heal_and_shield); and "diff", team minus enemy for each of
-    those, so positive means the player's team had more. Games that ended before
+    those, so positive means the player's team had more. "tags" lists "MVP",
+    "Hard carry" or "Leppy"; "leppy_reason" is "game" (the team won without
+    them) or "early" (far behind at 15 minutes); "mvp" is the winning team's
+    MVP (riot_id and champion, wins only); "impact" and "lane_score" are the
+    scores behind the tags (see app.models.game_tags). Games that ended before
     STATS_MINUTE, or whose stats haven't been computed yet, are left out.
     gold_diff is null if no lane opponent was found.
     """
@@ -289,6 +323,7 @@ def write_stats_file(store: MatchStore, players: list[tuple[str, str]]) -> Path:
                         stat: value - totals["enemy"].get(stat, 0)
                         for stat, value in totals["team"].items()
                     },
+                    **_tag_fields(summary),
                 }
             )
         data["players"][riot_id] = games

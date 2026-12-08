@@ -684,3 +684,28 @@ h2 {
 .diff-even {
   color: var(--muted);
 }
+
+/* MVP / Hard carry / Leppy tags in the match table */
+.tag-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.4rem;
+  align-items: center;
+  min-width: 9rem;
+}
+
+.badge.tag-mvp {
+  border-color: var(--gold);
+  color: var(--bg);
+  background: var(--gold);
+}
+
+.badge.tag-carry {
+  border-color: var(--teal);
+  color: var(--teal);
+}
+
+.badge.tag-leppy {
+  border-color: var(--error);
+  color: var(--error);
+}

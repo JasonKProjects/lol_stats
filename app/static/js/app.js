@@ -278,6 +278,36 @@ function timelineTable(data) {
   return wrapper;
 }
 
+const TAG_CLASSES = { MVP: "tag-mvp", "Hard carry": "tag-carry", Leppy: "tag-leppy" };
+const LEPPY_REASONS = {
+  game: "The team won without them.",
+  early: "Far behind their lane opponent at 15 minutes; the team won anyway.",
+};
+
+// The player's MVP / Hard carry / Leppy badges. On a win where someone else
+// was MVP, names them instead.
+function tagNodes(match) {
+  const info = match.game_tags;
+  if (!info) return [el("span", "muted small", "Sync to tag")];
+  if (info.impact === null) {
+    const short = el("span", "muted small", "—");
+    short.title = "No tags for games under 15 minutes.";
+    return [short];
+  }
+  const nodes = info.tags.map((tag) => {
+    const badge = el("span", `badge ${TAG_CLASSES[tag] || ""}`, tag);
+    if (tag === "Leppy") badge.title = LEPPY_REASONS[info.leppy_reason] || "";
+    return badge;
+  });
+  if (!info.tags.includes("MVP") && info.mvp) {
+    const name = info.mvp.riot_id.split("#")[0];
+    const mvp = el("span", "muted small", `MVP: ${name} · ${info.mvp.champion}`);
+    mvp.title = info.mvp.riot_id;
+    nodes.push(mvp);
+  }
+  return nodes;
+}
+
 function matchRow(match, puuid) {
   const result = match.remake ? "Remake" : match.win ? "Win" : "Loss";
   const row = el("tr", `result-${result.toLowerCase()}`);
@@ -298,6 +328,11 @@ function matchRow(match, puuid) {
   cs.append(String(match.cs));
   cs.append(el("span", "muted small", ` ${(match.cs / minutes).toFixed(1)}/m`));
 
+  const tagsCell = el("td");
+  const tagList = el("span", "tag-list");
+  tagList.append(...tagNodes(match));
+  tagsCell.append(tagList);
+
   const timelineCell = el("td");
   const timelineButton = el("button", "button small", "Timeline");
   timelineButton.type = "button";
@@ -307,6 +342,7 @@ function matchRow(match, puuid) {
   row.append(
     cell(result, "result"),
     champion,
+    tagsCell,
     kda,
     cs,
     cell(match.damage_to_champions.toLocaleString()),
@@ -359,7 +395,7 @@ function renderAccountMatches(block, account, history, note) {
 
   const table = el("table", "data-table match-table");
   table.append(
-    headerRow(["Result", "Champion", "K / D / A", "CS", "Damage", "Length", "Played", ""]),
+    headerRow(["Result", "Champion", "Tags", "K / D / A", "CS", "Damage", "Length", "Played", ""]),
   );
   const body = el("tbody");
   for (const match of history.matches) body.append(matchRow(match, account.puuid));

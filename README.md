@@ -108,6 +108,36 @@ team, added up from the saved match details (no extra requests):
 A `diff` for each of these is the player's team minus the enemy team, so a
 positive number means the player's team had more.
 
+### MVP, hard carry and leppy tags
+
+Each game of 15 minutes or more gets tags, worked out from the saved match
+details (no extra requests). Every player gets two scores:
+
+- **Impact:** their share of the team's kill participation, damage to
+  champions, gold, damage soaked (taken plus mitigated), damage to objectives,
+  vision and deaths (fewer is better), compared with what's typical for their
+  role. 1.0 is typical. Kill participation counts most for junglers and
+  supports, then mid, then bot, and least for top. Junglers need less damage
+  in short games.
+- **Lane score:** their edge over the enemy in the same role, from -10 to +10.
+
+Tags only go to the winning team:
+
+- **MVP:** the highest impact on the winning team.
+- **Hard carry:** the MVP, with impact of 1.35 or more while the other four
+  average 0.9 or less.
+- **Leppy:** either of these, on a win (never for the MVP):
+  - **Whole game:** far below what's normal for their role on a win (1.75
+    standard deviations below on impact and 1.25 below on lane score): the
+    team won without them.
+  - **Early game:** far behind their lane opponent in gold at 15 minutes,
+    even if they caught up later: 1,250 gold for top, 1,100 for jungle, 1,000
+    for mid, 1,300 for bot and 800 for support. This uses the timeline, so it
+    is only checked for tracked accounts.
+
+The thresholds and role averages are in `app/models/game_tags.py`. Changing
+them and bumping `TAGS_VERSION` retags saved games on the next sync.
+
 ### Stats file
 
 Games that ended before 15 minutes have no stats. After each sync,

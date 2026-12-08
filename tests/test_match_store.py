@@ -6,9 +6,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 from app.models import MatchSummary, lane_frames, lane_stats, team_totals
+from app.models.game_tags import TAGS_VERSION
 from app.services.match_store import (
     STATS_KEY,
     SYNC_COUNT,
+    TAGS_KEY,
     TEAM_KEY,
     MatchStore,
     sync_matches,
@@ -499,6 +501,24 @@ class SyncTests(unittest.TestCase):
         self.assertEqual(
             (totals["team"]["gold"], totals["enemy"]["gold"]), (13000, 11000)
         )
+
+    def test_sync_saves_tags_and_recomputes_old_versions(self, mock_match):
+        with patch(IDS, return_value=["NA1_1"]):
+            self.sync()
+        summary = self.store.history(PUUID)["matches"][0]
+        self.assertEqual(summary[TAGS_KEY]["version"], TAGS_VERSION)
+
+        summary[TAGS_KEY] = {"version": TAGS_VERSION - 1, "tags": ["Leppy"]}
+        self.store.save_history(PUUID, [summary], synced_at=1)
+        self.mock_timeline.reset_mock()
+        with patch(IDS, return_value=["NA1_1"]):
+            self.sync()
+
+        retagged = self.store.history(PUUID)["matches"][0][TAGS_KEY]
+        self.assertEqual(retagged["version"], TAGS_VERSION)
+        # The fake match has two players, so it can't be rated.
+        self.assertEqual(retagged["tags"], [])
+        self.mock_timeline.assert_not_called()
 
 
 class TeamTotalsTests(unittest.TestCase):

@@ -575,11 +575,68 @@ function goldGraph(graph) {
   return wrapper;
 }
 
+/* ----- Team comps ----- */
+
+const COMP_LABELS = ["Top", "Jungle", "Mid", "Bot", "Support"];
+
+// Both teams' champions by role, the player's own pick highlighted. Riot
+// IDs come from the API, so they only ever go in via textContent.
+function compTable(comps, match) {
+  const table = el("table", "data-table comp-table");
+  table.append(el("caption", "comp-caption", "Team comps"), headerRow(["", ...COMP_LABELS]));
+  const body = el("tbody");
+  const won = match.remake ? null : match.win;
+  for (const side of ["ally", "enemy"]) {
+    const row = el("tr");
+    const label = el("th", "comp-side");
+    label.scope = "row";
+    label.append(el("span", `gold-swatch gold-${side}`), side === "ally" ? "Your team" : "Enemy team");
+    if (won !== null) {
+      const sideWon = side === "ally" ? won : !won;
+      label.append(el("span", "muted small", sideWon ? " Win" : " Loss"));
+    }
+    row.append(label);
+    for (const slot of comps[side]) {
+      const td = el("td", slot?.me ? "comp-me" : "");
+      if (slot) {
+        td.append(el("span", "comp-champion", slot.champion));
+        if (slot.riot_id) {
+          const name = el("span", "comp-player muted small", slot.me ? "You" : slot.riot_id.split("#")[0]);
+          name.title = slot.riot_id;
+          td.append(name);
+        }
+      }
+      row.append(td);
+    }
+    body.append(row);
+  }
+  table.append(body);
+  const scroll = el("div", "comp-scroll");
+  scroll.append(table);
+  return scroll;
+}
+
 const TAG_CLASSES = { MVP: "tag-mvp", "Hard carry": "tag-carry", Leppy: "tag-leppy" };
 const LEPPY_REASONS = {
   game: "The team won without them.",
-  early: "Far behind their lane opponent at 15 minutes; the team won anyway.",
+  early: "Lost their lane badly by 15 minutes; the team won anyway.",
 };
+
+// "At 15 minutes their duo was 2,900 gold and 1,300 XP behind the enemy
+// duo, with 4 of the duo's 5 deaths. The team won anyway."
+function leppyTitle(info) {
+  const early = info.early;
+  if (info.leppy_reason !== "early" || !early) return LEPPY_REASONS[info.leppy_reason] || "";
+  const behind =
+    `${early.gold_behind.toLocaleString()} gold and ${early.xp_behind.toLocaleString()} XP behind`;
+  const deaths = early.duo
+    ? `${early.deaths} of the duo's ${early.duo_deaths} deaths`
+    : `${early.deaths} death${early.deaths === 1 ? "" : "s"}`;
+  const who = early.duo
+    ? `their duo was ${behind} the enemy duo`
+    : `they were ${behind} their lane opponent`;
+  return `At 15 minutes ${who}, with ${deaths}. The team won anyway.`;
+}
 
 // The player's MVP / Hard carry / Leppy badges. On a win where someone else
 // was MVP, names them instead.
@@ -593,7 +650,7 @@ function tagNodes(match) {
   }
   const nodes = info.tags.map((tag) => {
     const badge = el("span", `badge ${TAG_CLASSES[tag] || ""}`, tag);
-    if (tag === "Leppy") badge.title = LEPPY_REASONS[info.leppy_reason] || "";
+    if (tag === "Leppy") badge.title = leppyTitle(info);
     return badge;
   });
   if (!info.tags.includes("MVP") && info.mvp) {
@@ -631,7 +688,7 @@ function matchRow(match, puuid) {
   tagsCell.append(tagList);
 
   const timelineCell = el("td");
-  const timelineButton = el("button", "button small", "Timeline");
+  const timelineButton = el("button", "button small", "Details");
   timelineButton.type = "button";
   timelineButton.setAttribute("aria-expanded", "false");
   timelineCell.append(timelineButton);
@@ -657,8 +714,13 @@ function matchRow(match, puuid) {
       return;
     }
     detail = el("tr", "timeline-row");
-    const holder = el("td", "", "Loading timeline…");
+    const holder = el("td");
     holder.colSpan = row.children.length;
+    // Team comps are in the saved game, so they show at once; the timeline
+    // loads below them.
+    if (match.team_comps) holder.append(compTable(match.team_comps, match));
+    const timeline = el("div", "", "Loading timeline…");
+    holder.append(timeline);
     detail.append(holder);
     row.after(detail);
     timelineButton.setAttribute("aria-expanded", "true");
@@ -666,11 +728,11 @@ function matchRow(match, puuid) {
       const data = await request(timelineUrl(match.match_id, puuid));
       const scroll = el("div", "timeline-scroll");
       scroll.append(timelineTable(data));
-      holder.replaceChildren(scroll);
-      if (data.gold_graph) holder.prepend(goldGraph(data.gold_graph));
+      timeline.replaceChildren(scroll);
+      if (data.gold_graph) timeline.prepend(goldGraph(data.gold_graph));
     } catch (error) {
       const text = STATIC ? "Timeline not included in this snapshot." : error.message;
-      holder.replaceChildren(el("span", STATIC ? "muted" : "form-message error", text));
+      timeline.replaceChildren(el("span", STATIC ? "muted" : "form-message error", text));
     }
   });
 

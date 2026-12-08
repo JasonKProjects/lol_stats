@@ -929,3 +929,62 @@ h2 {
 .gold-key {
   margin: 0.25rem 0 0;
 }
+
+/* ----- Team comps ----- */
+
+.comp-scroll {
+  max-width: 44rem;
+  margin-bottom: 1rem;
+  overflow-x: auto;
+}
+
+.comp-table {
+  width: 100%;
+  table-layout: fixed;
+}
+
+.comp-caption {
+  margin-bottom: 0.25rem;
+  font-weight: 600;
+  text-align: left;
+}
+
+.comp-table th:first-child {
+  width: 8.5rem;
+}
+
+.data-table .comp-side {
+  color: var(--text);
+  font-size: 0.9rem;
+  font-weight: 600;
+  letter-spacing: normal;
+  text-align: left;
+  text-transform: none;
+  white-space: nowrap;
+}
+
+.comp-side .gold-swatch {
+  display: inline-block;
+  margin-right: 0.4rem;
+  vertical-align: -1px;
+}
+
+.comp-table td {
+  vertical-align: top;
+}
+
+.comp-champion {
+  display: block;
+  font-weight: 600;
+}
+
+.comp-player {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.comp-me .comp-champion,
+.comp-me .comp-player {
+  color: var(--gold-strong);
+}

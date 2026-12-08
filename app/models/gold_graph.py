@@ -106,6 +106,22 @@ def _event(event: dict, players: dict[int, dict]) -> dict | None:
     return None
 
 
+def death_times(match: dict, timeline: dict) -> dict[str, list[int]]:
+    """puuid -> the seconds at which that player died."""
+    players = _participants(match)
+    deaths: dict[str, list[int]] = {
+        p.get("puuid"): [] for p in players.values() if p.get("puuid")
+    }
+    for frame in (timeline.get("info") or {}).get("frames", []):
+        for event in frame.get("events", []):
+            if event.get("type") != "CHAMPION_KILL":
+                continue
+            victim = players.get(event.get("victimId")) or {}
+            if victim.get("puuid") in deaths:
+                deaths[victim["puuid"]].append(round(event.get("timestamp", 0) / 1000))
+    return deaths
+
+
 def team_gold(match: dict, timeline: dict) -> dict:
     """{"points": [{"t": seconds, "100": gold, "200": gold}, ...],
     "events": [{"t", "team", "kind", "label"}, ...]} for the whole match,

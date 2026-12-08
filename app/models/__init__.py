@@ -5,6 +5,7 @@ from app.models.match_summary import (
     TimelineFrame,
     lane_frames,
     lane_stats,
+    team_comps,
     team_totals,
 )
 from app.models.player import Player
@@ -20,5 +21,6 @@ __all__ = [
     "lane_frames",
     "lane_stats",
     "riot_id_key",
+    "team_comps",
     "team_totals",
 ]

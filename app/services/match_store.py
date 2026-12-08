@@ -25,10 +25,11 @@ from app.models import (
     TeamTotals,
     lane_frames,
     lane_stats,
+    team_comps,
     team_totals,
 )
-from app.models.game_tags import TAGS_VERSION, player_tags
-from app.models.gold_graph import gold_graph, team_gold
+from app.models.game_tags import TAGS_VERSION, early_deficit, player_tags
+from app.models.gold_graph import death_times, gold_graph, team_gold
 from app.models.match_summary import QUEUE_NAMES, RANKED_SOLO_DUO, STATS_MINUTE
 from app.services.riot_api import (
     MATCH_ID_PATTERN,
@@ -50,6 +51,9 @@ STATS_KEY = f"stats_at_{STATS_MINUTE}"
 # team. Missing means they haven't been computed yet.
 TEAM_KEY = "team_totals"
 
+# Summary field holding both team comps: champion and Riot ID per role.
+COMPS_KEY = "team_comps"
+
 
 # Summary field holding the game's MVP, hard carry and leppy tags for the
 # player (see app.models.game_tags). Recomputed when TAGS_VERSION changes.
@@ -57,10 +61,10 @@ TAGS_KEY = "game_tags"
 
 # Per-match timeline tables, about 10 KB each, so the Lookups Timeline view
 # and the Netlify snapshot don't need the 1.4 MB raw timeline:
-# {"version", "players": {puuid: {"team", "opponent", "frames"}},
-#  "gold": team_gold()}. Files from an older version are rebuilt.
+# {"version", "players": {puuid: {"team", "role", "opponent", "frames",
+#  "deaths"}}, "gold": team_gold()}. Files from an older version are rebuilt.
 LANE_DIR = "lane_timelines"
-LANE_VERSION = 2
+LANE_VERSION = 3
 
 
 def _needs_tags(summary: dict) -> bool:
@@ -198,6 +202,7 @@ class MatchStore:
 
 
 def _lane_timelines(match: dict, timeline: dict) -> dict:
+    deaths = death_times(match, timeline)
     players = {}
     for participant in match.get("info", {}).get("participants", []):
         puuid = participant.get("puuid")
@@ -206,8 +211,10 @@ def _lane_timelines(match: dict, timeline: dict) -> dict:
             opponent, frames = result
             players[puuid] = {
                 "team": participant.get("teamId"),
+                "role": participant.get("teamPosition") or None,
                 "opponent": opponent,
                 "frames": [asdict(frame) for frame in frames],
+                "deaths": deaths.get(puuid, []),
             }
     return {
         "version": LANE_VERSION,
@@ -293,9 +300,10 @@ def sync_matches(store: MatchStore, puuid: str, api_key: str, region: str) -> di
 def _add_game_stats(
     store: MatchStore, matches: list[dict], puuid: str, api_key: str, region: str
 ) -> str | None:
-    """Fill in TEAM_KEY, TAGS_KEY and STATS_KEY on summaries that need them.
+    """Fill in TEAM_KEY, COMPS_KEY, TAGS_KEY and STATS_KEY on summaries that
+    need them.
 
-    Team totals and tags come from the saved match details (no request); lane
+    Team totals, comps and tags come from the saved match details; lane
     stats need one timeline request per game. Returns an error message if Riot
     fails partway.
     """
@@ -304,6 +312,7 @@ def _add_game_stats(
             not _needs_team_totals(summary)
             and not _needs_tags(summary)
             and STATS_KEY in summary
+            and COMPS_KEY in summary
         ):
             continue
         match_id = summary["match_id"]
@@ -316,19 +325,24 @@ def _add_game_stats(
                     if totals
                     else None
                 )
+            if COMPS_KEY not in summary:
+                summary[COMPS_KEY] = team_comps(match, puuid)
             if STATS_KEY not in summary:
                 timeline = store.timeline(match_id, api_key, region, save=False)
                 store.save_lane_timelines(match_id, match, timeline)
                 stats = lane_stats(match, timeline, puuid)
                 summary[STATS_KEY] = asdict(stats) if stats else None
             if _needs_tags(summary):
-                # After the lane stats: the 15-minute gold diff feeds the
-                # early-game Leppy check.
-                lane = summary.get(STATS_KEY) or {}
-                summary[TAGS_KEY] = player_tags(match, puuid, lane.get("gold_diff"))
+                # The early-game Leppy check reads the timeline tables, which
+                # the lane stats above have just saved for new games.
+                tables = store.lane_timelines(match_id, api_key, region)
+                summary[TAGS_KEY] = player_tags(
+                    match, puuid, early_deficit(tables, puuid)
+                )
         except RiotAPIError as error:
             if error.status_code == 404:
                 summary.setdefault(TEAM_KEY, None)
+                summary.setdefault(COMPS_KEY, None)
                 summary[STATS_KEY] = None
                 continue
             return str(error)

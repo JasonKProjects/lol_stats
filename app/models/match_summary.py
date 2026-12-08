@@ -298,3 +298,56 @@ def team_totals(match: dict, puuid: str) -> tuple[TeamTotals, TeamTotals] | None
     team = [p for p in participants if p.get("teamId") == player.get("teamId")]
     enemy = [p for p in participants if p.get("teamId") != player.get("teamId")]
     return TeamTotals.from_players(team), TeamTotals.from_players(enemy)
+
+
+COMP_ROLES = ("TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY")
+
+
+def _comp_slots(players: list[dict], puuid: str) -> list[dict]:
+    """A team's five players in COMP_ROLES order. Anyone without a role (rare
+    in ranked, but remakes can leave it blank) fills the first free slot."""
+    slots: dict[str, dict] = {}
+    unplaced = []
+    for player in players:
+        role = player.get("teamPosition")
+        if role in COMP_ROLES and role not in slots:
+            slots[role] = player
+        else:
+            unplaced.append(player)
+    for role in COMP_ROLES:
+        if role not in slots and unplaced:
+            slots[role] = unplaced.pop(0)
+    comp = []
+    for role in COMP_ROLES:
+        player = slots.get(role)
+        if player is None:
+            comp.append(None)
+            continue
+        name, tag = player.get("riotIdGameName"), player.get("riotIdTagline")
+        comp.append(
+            {
+                "champion": champion_display_name(player.get("championName", "")),
+                "riot_id": f"{name}#{tag}" if name and tag else None,
+                "me": player.get("puuid") == puuid,
+            }
+        )
+    return comp
+
+
+def team_comps(match: dict, puuid: str) -> dict | None:
+    """{"ally": [5 slots], "enemy": [5 slots]}, each slot {"champion",
+    "riot_id", "me"} or None, in COMP_ROLES order (top, jungle, mid, bot,
+    support). None if the player isn't in the match."""
+    participants = (match.get("info") or {}).get("participants", [])
+    player = next((p for p in participants if p.get("puuid") == puuid), None)
+    if player is None:
+        return None
+    team = player.get("teamId")
+    return {
+        "ally": _comp_slots(
+            [p for p in participants if p.get("teamId") == team], puuid
+        ),
+        "enemy": _comp_slots(
+            [p for p in participants if p.get("teamId") != team], puuid
+        ),
+    }

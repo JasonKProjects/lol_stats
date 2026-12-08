@@ -8,6 +8,7 @@ from unittest.mock import patch
 from app.models import MatchSummary, lane_frames, lane_stats, team_totals
 from app.models.game_tags import TAGS_VERSION
 from app.services.match_store import (
+    LANE_VERSION,
     STATS_KEY,
     SYNC_COUNT,
     TAGS_KEY,
@@ -400,14 +401,30 @@ class SyncTests(unittest.TestCase):
             self.sync()
 
         tables = self.store.saved_lane_timelines("NA1_1")
-        self.assertEqual(tables[PUUID]["opponent"], "Ahri")
+        players = tables["players"]
+        self.assertEqual(players[PUUID]["opponent"], "Ahri")
+        self.assertEqual(players[PUUID]["team"], 100)
         _, frames = lane_frames(
             fetch_fake_match("NA1_1", "", ""),
             fetch_fake_timeline("NA1_1", "", ""),
             PUUID,
         )
-        self.assertEqual(tables[PUUID]["frames"], [asdict(frame) for frame in frames])
-        self.assertIn("someone", tables)
+        self.assertEqual(players[PUUID]["frames"], [asdict(frame) for frame in frames])
+        self.assertIn("someone", players)
+        self.assertEqual(
+            tables["gold"]["points"][15], {"t": 900, "100": 5750, "200": 5000}
+        )
+
+    def test_old_lane_timeline_files_are_rebuilt(self, _mock_match):
+        old = Path(self._tmp.name) / "lane_timelines" / "NA1_1.json"
+        old.parent.mkdir(parents=True)
+        old.write_text(json.dumps({PUUID: {"opponent": "Ahri", "frames": []}}))
+
+        self.assertIsNone(self.store.saved_lane_timelines("NA1_1"))
+        tables = self.store.lane_timelines("NA1_1", "key", "americas")
+
+        self.assertEqual(tables["version"], LANE_VERSION)
+        self.mock_timeline.assert_called_once()
 
     def test_timeline_frames_read_the_lane_cache(self, _mock_match):
         with patch(IDS, return_value=["NA1_1"]):
@@ -417,6 +434,7 @@ class SyncTests(unittest.TestCase):
         entry = timeline_frames(self.store, "NA1_1", PUUID, "key", "americas")
 
         self.assertEqual(entry["opponent"], "Ahri")
+        self.assertEqual(entry["gold_graph"]["points"][15]["diff"], 750)
         self.mock_timeline.assert_not_called()
 
     def test_lane_timelines_without_fetch(self, _mock_match):

@@ -15,7 +15,12 @@ from pathlib import Path
 
 from flask import Flask
 
-from app.services.match_store import SYNC_COUNT, sync_matches, write_stats_file
+from app.services.match_store import (
+    SYNC_COUNT,
+    player_timeline,
+    sync_matches,
+    write_stats_file,
+)
 from app.services.riot_api import RiotAPIError
 
 MARKER = ".lol-stats-export"
@@ -177,7 +182,7 @@ def _export(
                     report.notes.append(f"Stopped fetching timelines: {error}")
                 fetch = False
                 tables = None
-            entry = (tables or {}).get(account.puuid)
+            entry = player_timeline(tables, account.puuid)
             if entry is None:
                 report.missing_timelines += 1
                 continue

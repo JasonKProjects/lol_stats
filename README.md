@@ -58,7 +58,7 @@ The pages use this JSON API:
 | `GET` | `/api/matches/by-puuid/<puuid>` | Saved match history (no Riot calls). |
 | `POST` | `/api/matches/by-puuid/<puuid>/sync` | Fetches games played since the last sync. |
 | `GET` | `/api/matches/<match_id>` | Full Match-V5 match details. |
-| `GET` | `/api/matches/<match_id>/timeline?puuid=<puuid>` | That player's gold, CS, level and XP per minute, each with its diff against the lane opponent (same role, other team), plus the opponent's champion. |
+| `GET` | `/api/matches/<match_id>/timeline?puuid=<puuid>` | That player's gold, CS, level and XP per minute, each with its diff against the lane opponent (same role, other team), plus the opponent's champion; and `gold_graph`: both teams' gold per minute from the player's side, with the kills, epic monsters and buildings each team took. |
 
 ## Match history sync
 
@@ -78,7 +78,8 @@ saved in the Git-ignored `instance/` folder:
 ```text
 instance/match_history.json   per-player summaries and last sync time
 instance/matches/<id>.json    full match details
-instance/timelines/<id>.json  timelines, saved only when viewed (over 1 MB each)
+instance/timelines/<id>.json  raw timelines, kept only from before lane_timelines existed
+instance/lane_timelines/<id>.json  per-game timeline tables (about 10 KB each)
 instance/stats_at_15.json     15-minute and team stats per followed account
 ```
 
@@ -147,6 +148,20 @@ Games that ended before 15 minutes have no stats. After each sync,
 Each timeline read from Riot also leaves a small per-game table in
 `instance/lane_timelines/`, which the Timeline button and the Netlify snapshot
 use instead of the 1.4 MB raw timeline.
+
+### Gold graph
+
+A game's Timeline button opens a graph of the team gold difference, your team
+minus the enemy, with a point every minute (Riot's timeline resolution) and
+one at the end of the game. Above the line is blue (your team ahead), below it
+red. Under the graph, one row per team marks each kill and each dragon, Baron,
+Rift Herald, Voidgrub, Atakhan, tower and inhibitor at the second it happened.
+Hovering (or focusing the graph and using the arrow keys) shows that minute's
+gold for both teams and what happened in it. The table under the graph has a
+Team gold diff column with the same numbers.
+
+Tables saved before the graph existed are rebuilt from Riot the first time
+they're needed, one timeline request per game.
 
 ## Riot account lookup
 

@@ -10,6 +10,9 @@
   --teal: #0ac8b9;
   --ok: #3ccf8e;
   --error: #ff6b6b;
+  /* Gold graph: your team vs the enemy (diverging pair). */
+  --ally: #338ced;
+  --enemy: #eb6263;
   --radius: 10px;
   color-scheme: dark;
 }
@@ -551,6 +554,8 @@ h2 {
 .timeline-row > td {
   padding: 0.5rem 0 1rem 1.5rem;
   background: var(--bg-sunken);
+  /* The match table's cells don't wrap; the graph's key and captions should. */
+  white-space: normal;
 }
 
 .timeline-scroll {
@@ -708,4 +713,219 @@ h2 {
 .badge.tag-leppy {
   border-color: var(--error);
   color: var(--error);
+}
+
+/* ----- Team gold graph ----- */
+
+.gold-graph {
+  max-width: 44rem;
+  margin: 0 0 1rem;
+}
+
+.gold-graph-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  margin-bottom: 0.25rem;
+}
+
+.gold-graph-title {
+  font-weight: 600;
+}
+
+.gold-legend {
+  display: flex;
+  gap: 1rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.gold-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.gold-swatch {
+  width: 0.8rem;
+  height: 0.8rem;
+  border-radius: 3px;
+  background: currentColor;
+}
+
+.gold-swatch.gold-ally {
+  color: var(--ally);
+}
+
+.gold-swatch.gold-enemy {
+  color: var(--enemy);
+}
+
+.gold-graph-frame {
+  position: relative;
+}
+
+.gold-graph-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.gold-graph-svg:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+
+.gold-grid {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+.gold-zero {
+  stroke: var(--muted);
+  stroke-width: 1.5;
+}
+
+.gold-axis {
+  fill: var(--muted);
+  font-size: 11px;
+}
+
+.gold-area.gold-ally {
+  fill: var(--ally);
+  fill-opacity: 0.28;
+}
+
+.gold-area.gold-enemy {
+  fill: var(--enemy);
+  fill-opacity: 0.28;
+}
+
+.gold-line {
+  fill: none;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.gold-line.gold-ally,
+.gold-kill.gold-ally {
+  stroke: var(--ally);
+}
+
+.gold-line.gold-enemy,
+.gold-kill.gold-enemy {
+  stroke: var(--enemy);
+}
+
+.gold-kill {
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  opacity: 0.75;
+}
+
+.gold-objective circle {
+  stroke: var(--bg-sunken);
+  stroke-width: 2;
+}
+
+.gold-objective.gold-ally circle {
+  fill: var(--ally);
+}
+
+.gold-objective.gold-enemy circle {
+  fill: var(--enemy);
+}
+
+.gold-objective text {
+  fill: var(--bg-sunken);
+  font-size: 9.5px;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.gold-crosshair {
+  stroke: var(--text);
+  stroke-width: 1;
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.gold-dot {
+  stroke: var(--bg-sunken);
+  stroke-width: 2;
+  pointer-events: none;
+}
+
+.gold-dot.gold-ally {
+  fill: var(--ally);
+}
+
+.gold-dot.gold-enemy {
+  fill: var(--enemy);
+}
+
+.gold-hit {
+  fill: transparent;
+  cursor: crosshair;
+}
+
+.gold-tip {
+  position: absolute;
+  top: 0;
+  z-index: 2;
+  min-width: 12rem;
+  max-width: 20rem;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-raised);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 40%);
+  font-size: 0.82rem;
+  line-height: 1.4;
+  pointer-events: none;
+}
+
+.gold-tip-time {
+  color: var(--muted);
+}
+
+.gold-tip-value {
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.gold-tip-value .muted {
+  font-size: 0.82rem;
+  font-weight: 400;
+}
+
+.gold-tip-events {
+  margin: 0.35rem 0 0;
+  padding: 0.35rem 0 0;
+  border-top: 1px solid var(--border);
+  list-style: none;
+}
+
+.gold-tip-key {
+  display: inline-block;
+  width: 0.7rem;
+  height: 2px;
+  margin-right: 0.4rem;
+  vertical-align: middle;
+}
+
+.gold-tip-key.gold-ally {
+  background: var(--ally);
+}
+
+.gold-tip-key.gold-enemy {
+  background: var(--enemy);
+}
+
+.gold-key {
+  margin: 0.25rem 0 0;
 }

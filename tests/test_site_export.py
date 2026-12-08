@@ -67,6 +67,7 @@ class SiteExportTests(unittest.TestCase):
         self.assertEqual(len(history["matches"]), 2)
         timeline = json.loads(self.read("data/timelines/NA1_1_player-1.json"))
         self.assertEqual(timeline["opponent"], "Ahri")
+        self.assertEqual(timeline["gold_graph"]["points"][15]["diff"], 750)
         for path in self.out.rglob("*"):
             if path.is_file():
                 text = path.read_text(encoding="utf-8", errors="ignore")

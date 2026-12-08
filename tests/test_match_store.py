@@ -8,6 +8,7 @@ from unittest.mock import patch
 from app.models import MatchSummary, lane_frames, lane_stats, team_totals
 from app.models.game_tags import TAGS_VERSION
 from app.services.match_store import (
+    COMPS_KEY,
     LANE_VERSION,
     STATS_KEY,
     SYNC_COUNT,
@@ -426,6 +427,15 @@ class SyncTests(unittest.TestCase):
         self.assertEqual(tables["version"], LANE_VERSION)
         self.mock_timeline.assert_called_once()
 
+    def test_sync_tags_carry_the_early_game_numbers(self, _mock_match):
+        with patch(IDS, return_value=["NA1_1"]):
+            self.sync()
+
+        early = self.store.history(PUUID)["matches"][0][TAGS_KEY]["early"]
+        # The fake player is ahead of their opponent at 15 minutes.
+        self.assertEqual((early["gold_behind"], early["xp_behind"]), (-750, -750))
+        self.assertEqual(early["score"], 0)
+
     def test_timeline_frames_read_the_lane_cache(self, _mock_match):
         with patch(IDS, return_value=["NA1_1"]):
             self.sync()
@@ -518,6 +528,25 @@ class SyncTests(unittest.TestCase):
                 "heal_and_shield": 1500,
             },
         )
+
+    def test_team_comps_saved_and_backfilled(self, mock_match):
+        with patch(IDS, return_value=["NA1_1"]):
+            self.sync()
+        comps = self.store.history(PUUID)["matches"][0][COMPS_KEY]
+        self.assertEqual(
+            comps["ally"][3], {"champion": "Miss Fortune", "riot_id": None, "me": True}
+        )
+        self.assertEqual(comps["enemy"][3]["champion"], "Ahri")
+
+        history = self.store.history(PUUID)
+        del history["matches"][0][COMPS_KEY]
+        self.store.save_history(PUUID, history["matches"], synced_at=1)
+        self.mock_timeline.reset_mock()
+        with patch(IDS, return_value=["NA1_1"]):
+            self.sync()
+
+        self.mock_timeline.assert_not_called()
+        self.assertEqual(self.store.history(PUUID)["matches"][0][COMPS_KEY], comps)
 
     def test_team_totals_backfilled_without_timeline_requests(self, mock_match):
         with patch(IDS, return_value=["NA1_1"]):

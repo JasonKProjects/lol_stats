@@ -22,10 +22,9 @@ Tags, only for games of at least 15 minutes and only on the winning team:
   standard deviations below the role's average): the team won without them.
   Measured per role because supports' scores vary less than other roles',
   so a single cutoff would never catch a bad support game.
-  A player is also Leppy if their team won but they were far behind their
-  lane opponent in gold at 15 minutes (EARLY_LEPPY_GOLD_BEHIND), even if
-  they caught up later. This needs the timeline, so it is only checked for
-  tracked players (see player_tags).
+  A player is also Leppy if their team won but they lost their lane badly
+  by 15 minutes, even if they caught up later (see early_deficit). This
+  needs the timeline, so it is only checked for tracked players.
 """
 
 from dataclasses import dataclass
@@ -34,7 +33,7 @@ from statistics import mean
 from app.models.match_summary import champion_display_name
 
 # Bump when the scoring or thresholds change, so saved tags are recomputed.
-TAGS_VERSION = 4
+TAGS_VERSION = 5
 
 MIN_GAME_SECONDS = 15 * 60
 ROLES = ("TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY")
@@ -44,16 +43,30 @@ HARD_CARRY_REST_MAX = 0.92
 LEPPY_IMPACT_SDS = 1.75
 LEPPY_LANE_SDS = 1.25
 
-# Gold behind the lane opponent at 15 minutes that makes a winning player
-# Leppy: about one standard deviation of each role's 15-minute gold diff in
-# 115 saved games of tracked players (December 2026).
-EARLY_LEPPY_GOLD_BEHIND = {
-    "TOP": 1250,
-    "JUNGLE": 1100,
-    "MIDDLE": 1000,
-    "BOTTOM": 1300,
-    "UTILITY": 800,
+# Early-game Leppy, at 15 minutes. EARLY_SCALE is what a clearly lost lane
+# looks like per role, (gold behind, XP behind): about the worst 10% of
+# players on winning teams in 120 saved games (December 2026). Bot and
+# support are measured as a duo against the enemy duo, because kills in that
+# lane can land on either player (an enemy mage support can out-gold a
+# support whose duo still won the lane).
+EARLY_MINUTE = 15
+EARLY_SCALE = {
+    "TOP": (2000, 2000),
+    "JUNGLE": (1100, 1000),
+    "MIDDLE": (1300, 1250),
+    "BOTTOM": (2600, 1250),
+    "UTILITY": (2600, 1250),
 }
+DUO_PARTNER = {"BOTTOM": "UTILITY", "UTILITY": "BOTTOM"}
+# Each death before 15 minutes beyond the usual two adds this much.
+EARLY_USUAL_DEATHS = 2
+EARLY_DEATH_POINTS = 0.4
+# A duo player's share of the duo's deaths scales their score: half is 1x,
+# all of them 1.5x (capped), a quarter 0.5x (floored).
+DUO_SHARE_LIMITS = (0.5, 1.5)
+# Score that makes a player Leppy; they must also be behind in both gold and
+# XP. Tags about 1 in 8 non-MVP winners.
+EARLY_LEPPY_SCORE = 2.25
 
 # Impact and lane score of players on winning teams, by role: (impact mean,
 # impact standard deviation, lane mean, lane standard deviation). Measured on
@@ -276,15 +289,90 @@ def game_tags(match: dict) -> dict:
     return {"mvp": mvp, "hard_carry": hard_carry, "leppy": leppy, "ratings": ratings}
 
 
-def player_tags(match: dict, puuid: str, gold_diff_at_15: int | None = None) -> dict:
+def _frame_at(frames: list[dict], minute: int) -> dict | None:
+    return next((frame for frame in frames if frame["minute"] >= minute), None)
+
+
+def early_deficit(tables: dict | None, puuid: str) -> dict | None:
+    """How badly a player's lane went by EARLY_MINUTE, from the match's
+    timeline tables (match_store's lane timelines):
+
+    {"score", "gold_behind", "xp_behind", "deaths", "duo", "duo_deaths"}
+
+    gold_behind and xp_behind are against the lane opponent, or for bot and
+    support the duo's combined numbers against the enemy duo (negative when
+    ahead). deaths counts the player's own deaths before EARLY_MINUTE;
+    duo_deaths the duo's, or None outside bot lane. score adds gold and XP
+    behind, each divided by the role's EARLY_SCALE, and EARLY_DEATH_POINTS
+    per death beyond EARLY_USUAL_DEATHS; for bot and support all of it is
+    scaled by the player's share of the duo's deaths. None if the game has
+    no lane opponent or ended before EARLY_MINUTE.
+    """
+    players = (tables or {}).get("players") or {}
+    me = players.get(puuid)
+    role = (me or {}).get("role")
+    if role not in EARLY_SCALE:
+        return None
+    frame = _frame_at(me["frames"], EARLY_MINUTE)
+    if frame is None or frame.get("gold_diff") is None:
+        return None
+    cutoff = EARLY_MINUTE * 60
+    deaths = sum(1 for t in me.get("deaths", []) if t < cutoff)
+    gold, xp = frame["gold_diff"], frame["xp_diff"]
+
+    weight = 1.0
+    duo_deaths = None
+    partner = next(
+        (
+            p
+            for p in players.values()
+            if p.get("team") == me.get("team")
+            and p.get("role") == DUO_PARTNER.get(role)
+        ),
+        None,
+    )
+    partner_frame = _frame_at(partner["frames"], EARLY_MINUTE) if partner else None
+    if partner_frame and partner_frame.get("gold_diff") is not None:
+        gold += partner_frame["gold_diff"]
+        xp += partner_frame["xp_diff"]
+        duo_deaths = deaths + sum(1 for t in partner.get("deaths", []) if t < cutoff)
+        share = deaths / duo_deaths if duo_deaths else 0.5
+        low, high = DUO_SHARE_LIMITS
+        weight = min(high, max(low, share / 0.5))
+
+    gold_scale, xp_scale = EARLY_SCALE[role]
+    score = weight * (
+        max(0, -gold) / gold_scale
+        + max(0, -xp) / xp_scale
+        + EARLY_DEATH_POINTS * max(0, deaths - EARLY_USUAL_DEATHS)
+    )
+    return {
+        "score": round(score, 2),
+        "gold_behind": -gold,
+        "xp_behind": -xp,
+        "deaths": deaths,
+        "duo": duo_deaths is not None,
+        "duo_deaths": duo_deaths,
+    }
+
+
+def _early_leppy(early: dict | None) -> bool:
+    return bool(
+        early
+        and early["gold_behind"] > 0
+        and early["xp_behind"] > 0
+        and early["score"] >= EARLY_LEPPY_SCORE
+    )
+
+
+def player_tags(match: dict, puuid: str, early: dict | None = None) -> dict:
     """What one player's saved summary keeps about the game's tags:
 
     {"version", "impact", "lane_score", "tags": ["MVP", "Hard carry"] or
     ["Leppy"] or [], "leppy_reason": "early" or "game" or None,
-    "mvp": {"riot_id", "champion"} or None}
+    "mvp": {"riot_id", "champion"} or None, "early": early_deficit() or None}
 
-    gold_diff_at_15 is the player's gold minus their lane opponent's at 15
-    minutes, from the timeline; it adds the early-game Leppy check. impact and
+    early (from early_deficit) adds the early-game Leppy check. impact and
     lane_score are None for games under 15 minutes. mvp is only set on wins
     (the winning team's MVP).
     """
@@ -299,13 +387,7 @@ def player_tags(match: dict, puuid: str, gold_diff_at_15: int | None = None) -> 
         labels.append("Hard carry")
     if mine and any(r.puuid == puuid for r in tags["leppy"]):
         leppy_reason = "game"
-    elif (
-        mine
-        and mine.win
-        and not is_mvp
-        and gold_diff_at_15 is not None
-        and gold_diff_at_15 <= -EARLY_LEPPY_GOLD_BEHIND[mine.role.upper()]
-    ):
+    elif mine and mine.win and not is_mvp and _early_leppy(early):
         leppy_reason = "early"
     if leppy_reason:
         labels.append("Leppy")
@@ -317,4 +399,5 @@ def player_tags(match: dict, puuid: str, gold_diff_at_15: int | None = None) -> 
         "tags": labels,
         "leppy_reason": leppy_reason,
         "mvp": {"riot_id": mvp.riot_id, "champion": mvp.champion} if mvp else None,
+        "early": early,
     }

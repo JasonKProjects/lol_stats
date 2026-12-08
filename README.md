@@ -131,10 +131,21 @@ Tags only go to the winning team:
   - **Whole game:** far below what's normal for their role on a win (1.75
     standard deviations below on impact and 1.25 below on lane score): the
     team won without them.
-  - **Early game:** far behind their lane opponent in gold at 15 minutes,
-    even if they caught up later: 1,250 gold for top, 1,100 for jungle, 1,000
-    for mid, 1,300 for bot and 800 for support. This uses the timeline, so it
-    is only checked for tracked accounts.
+  - **Early game:** lost their lane badly by 15 minutes, even if they caught
+    up later. They must be behind in both gold and XP, and score 2.25 or more:
+    - gold behind divided by a role's bad-lane size, plus XP behind divided
+      by the same (top 2,000 / 2,000, jungle 1,100 / 1,000, mid 1,300 /
+      1,250);
+    - plus 0.4 for each death before 15 minutes beyond the usual two.
+    - Bot and support are measured as a duo against the enemy duo (2,600 gold
+      / 1,250 XP), since kills in that lane can land on either player: an
+      enemy mage support can out-gold a support whose duo still won the lane.
+      Their score is then scaled by their share of the duo's deaths (half is
+      1x, from 0.5x up to 1.5x).
+
+    About 1 in 8 non-MVP winners qualify. This uses the timeline, so it is
+    only checked for tracked accounts. Hover the Leppy badge to see the
+    numbers.
 
 The thresholds and role averages are in `app/models/game_tags.py`. Changing
 them and bumping `TAGS_VERSION` retags saved games on the next sync.
@@ -146,12 +157,19 @@ Games that ended before 15 minutes have no stats. After each sync,
 20 games that have stats, ready to average.
 
 Each timeline read from Riot also leaves a small per-game table in
-`instance/lane_timelines/`, which the Timeline button and the Netlify snapshot
+`instance/lane_timelines/`, which the Details view and the Netlify snapshot
 use instead of the 1.4 MB raw timeline.
+
+### Team comps
+
+A game's **Details** button opens both teams' champions by role, top to
+support, with each player's name (hover for the full Riot ID) and your own
+pick highlighted. Comps come from the saved match details, so every sync fills
+them in without extra requests.
 
 ### Gold graph
 
-A game's Timeline button opens a graph of the team gold difference, your team
+Under the team comps, Details shows a graph of the team gold difference, your team
 minus the enemy, with a point every minute (Riot's timeline resolution) and
 one at the end of the game. Above the line is blue (your team ahead), below it
 red. Under the graph, one row per team marks each kill and each dragon, Baron,

@@ -12,13 +12,19 @@
   </section>
 
   <section class="card-grid">
-    <a class="card card-link" href="{{ url_for('main.tracked_accounts') }}">
-      <h2>Tracked Accounts</h2>
-      <p>Add Riot IDs and choose which accounts you follow.</p>
-    </a>
+    {% if not static_site %}
+      <a class="card card-link" href="{{ url_for('main.tracked_accounts') }}">
+        <h2>Tracked Accounts</h2>
+        <p>Add Riot IDs and choose which accounts you follow.</p>
+      </a>
+    {% endif %}
     <a class="card card-link" href="{{ url_for('main.lookups') }}">
       <h2>Lookups</h2>
-      <p>Gather PUUIDs for the accounts you follow, then run lookups.</p>
+      {% if static_site %}
+        <p>Each player's recent games, with MVPs, hard carries and leppys.</p>
+      {% else %}
+        <p>Gather PUUIDs for the accounts you follow, then run lookups.</p>
+      {% endif %}
     </a>
     <a class="card card-link" href="{{ url_for('main.about') }}">
       <h2>About</h2>

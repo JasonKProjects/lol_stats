@@ -144,6 +144,10 @@ Games that ended before 15 minutes have no stats. After each sync,
 `instance/stats_at_15.json` is rewritten with every followed account's newest
 20 games that have stats, ready to average.
 
+Each timeline read from Riot also leaves a small per-game table in
+`instance/lane_timelines/`, which the Timeline button and the Netlify snapshot
+use instead of the 1.4 MB raw timeline.
+
 ## Riot account lookup
 
 The account lookup endpoint uses Account-V1 to resolve a Riot ID to its PUUID:
@@ -171,6 +175,40 @@ python run.py
 
 Open the local URL printed by Flask. Debug mode is enabled by the local `.env` setting and should be disabled outside development.
 
+## Publish a snapshot on Netlify
+
+Netlify can't run this Flask app, but it can host a read-only copy: the home,
+About and Lookups pages with each followed player's newest 20 games, tags and
+timelines. There is no syncing or account editing on the hosted copy, and no
+Riot key or PUUID goes into it (players show up as `player-1`, `player-2`, ...).
+
+1. Renew the Riot development key in `.env` if it has expired (they last 24
+   hours).
+2. Double-click `update_site.bat`, or run:
+
+   ```powershell
+   .venv\Scripts\python.exe export_site.py --sync
+   ```
+
+   This syncs every followed account, then rebuilds the `netlify_site` folder.
+   Leave out `--sync` to export what is already saved. A game's timeline is
+   included when it has been read from Riot once; with an expired key the
+   export still works and the rest say "Timeline not included".
+3. Upload the folder:
+   - First time: open <https://app.netlify.com/drop> and drag `netlify_site`
+     onto the page. Netlify gives the site an address, which you can rename
+     under Site configuration.
+   - Updates: open the site in Netlify, go to Deploys, and drag `netlify_site`
+     onto the drop area there. The address stays the same.
+
+`netlify_site` holds your friends' game data, so it is git-ignored. Each export
+replaces the whole folder; the export refuses to clear a folder it didn't make.
+To look at it before uploading:
+
+```powershell
+.venv\Scripts\python.exe -m http.server 5050 --directory netlify_site
+```
+
 ## Code quality
 
 Ruff settings are in `pyproject.toml`. Run linting and formatting checks with:
@@ -193,6 +231,8 @@ app/
   static/            CSS, JavaScript, and images
   templates/         Jinja HTML views
 run.py               Application entry point
+export_site.py       Builds the read-only Netlify snapshot (netlify_site/)
+update_site.bat      Double-click: sync, then export_site.py
 requirements.txt     Python dependencies
 requirements-dev.txt Development dependencies, including Ruff
 pyproject.toml       Ruff lint and format configuration

@@ -4,6 +4,22 @@
 
 {% block content %}
   <h1>Lookups</h1>
+  {% if static_site %}
+    <p class="lead">
+      The {{ sync_count }} most recent Ranked Solo/Duo games for each player{% if snapshot_time %},
+      updated {{ snapshot_time }}{% endif %}.
+    </p>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Match History</h2>
+        <span class="muted">{{ sync_count }} most recent Ranked Solo/Duo games</span>
+      </div>
+      <div id="match-history" aria-busy="true">
+        <p class="muted">Loading…</p>
+      </div>
+    </section>
+  {% else %}
   <p class="lead">
     Gather PUUIDs for every followed account first. Match syncing stays locked
     until each followed account has one.
@@ -72,4 +88,5 @@
       <p class="muted">Loading…</p>
     </div>
   </section>
+  {% endif %}
 {% endblock %}

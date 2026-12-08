@@ -13,7 +13,13 @@ AUTHOR = "Jason"
 
 @main.app_context_processor
 def site_details():
-    return {"site_name": SITE_NAME, "author": AUTHOR}
+    return {
+        "site_name": SITE_NAME,
+        "author": AUTHOR,
+        # Read-only snapshot for Netlify: no server, so no syncing or editing.
+        "static_site": current_app.config.get("STATIC_SITE", False),
+        "snapshot_time": current_app.config.get("SNAPSHOT_TIME"),
+    }
 
 
 @main.get("/")

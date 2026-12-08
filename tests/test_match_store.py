@@ -14,6 +14,7 @@ from app.services.match_store import (
     TEAM_KEY,
     MatchStore,
     sync_matches,
+    timeline_frames,
     write_stats_file,
 )
 from app.services.riot_api import RiotAPIError
@@ -393,6 +394,36 @@ class SyncTests(unittest.TestCase):
         self.assertEqual([m[STATS_KEY]["gold_diff"] for m in saved], [750, 750])
         self.assertEqual(self.mock_timeline.call_count, 2)
         self.assertFalse((Path(self._tmp.name) / "timelines").exists())
+
+    def test_sync_keeps_compact_lane_timelines(self, _mock_match):
+        with patch(IDS, return_value=["NA1_1"]):
+            self.sync()
+
+        tables = self.store.saved_lane_timelines("NA1_1")
+        self.assertEqual(tables[PUUID]["opponent"], "Ahri")
+        _, frames = lane_frames(
+            fetch_fake_match("NA1_1", "", ""),
+            fetch_fake_timeline("NA1_1", "", ""),
+            PUUID,
+        )
+        self.assertEqual(tables[PUUID]["frames"], [asdict(frame) for frame in frames])
+        self.assertIn("someone", tables)
+
+    def test_timeline_frames_read_the_lane_cache(self, _mock_match):
+        with patch(IDS, return_value=["NA1_1"]):
+            self.sync()
+        self.mock_timeline.reset_mock()
+
+        entry = timeline_frames(self.store, "NA1_1", PUUID, "key", "americas")
+
+        self.assertEqual(entry["opponent"], "Ahri")
+        self.mock_timeline.assert_not_called()
+
+    def test_lane_timelines_without_fetch(self, _mock_match):
+        self.assertIsNone(
+            self.store.lane_timelines("NA1_1", "key", "americas", fetch=False)
+        )
+        self.mock_timeline.assert_not_called()
 
     def test_stats_are_backfilled_once(self, _mock_match):
         summary = MatchSummary.from_match(fetch_fake_match("NA1_1", "", ""), PUUID)

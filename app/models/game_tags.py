@@ -33,13 +33,13 @@ from statistics import mean
 from app.models.match_summary import champion_display_name
 
 # Bump when the scoring or thresholds change, so saved tags are recomputed.
-TAGS_VERSION = 2
+TAGS_VERSION = 3
 
 MIN_GAME_SECONDS = 15 * 60
 ROLES = ("TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY")
 
-HARD_CARRY_MIN_IMPACT = 1.35
-HARD_CARRY_REST_MAX = 0.9
+HARD_CARRY_MIN_IMPACT = 1.3
+HARD_CARRY_REST_MAX = 0.92
 LEPPY_IMPACT_SDS = 1.75
 LEPPY_LANE_SDS = 1.25
 

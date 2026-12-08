@@ -124,8 +124,8 @@ details (no extra requests). Every player gets two scores:
 Tags only go to the winning team:
 
 - **MVP:** the highest impact on the winning team.
-- **Hard carry:** the MVP, with impact of 1.35 or more while the other four
-  average 0.9 or less.
+- **Hard carry:** the MVP, with impact of 1.30 or more while the other four
+  average 0.92 or less.
 - **Leppy:** either of these, on a win (never for the MVP):
   - **Whole game:** far below what's normal for their role on a win (1.75
     standard deviations below on impact and 1.25 below on lane score): the
